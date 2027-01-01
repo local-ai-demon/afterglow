@@ -315,8 +315,15 @@ void trace(uint3 id : SV_DispatchThreadID)
             float3 d = normalize(t * ld.x + b * ld.y + n * ld.z), from = pos + n * Bias(dist);
             RtHit ht; float3 c; uint source; float tHit = 0; bool self = false;
             const bool faint = (r_flags & REFL_WET) && WetShare(wetS, dot(n, toEye)) < 0.075;   // hardly to be seen on damp ground at one's feet: the sky's light will do
-            if (!faint && Closest(from, d, 0, ((r_flags & REFL_WET) && wetS < 0.55 ? 4500.0 : r_rayLength), ht)) {
-                float3 at = from + d * ht.t; tHit = ht.t;
+            // Paper and leaves lie a little above the wet ground, and a ray from just before one would bring its dark underside: it goes on through what it meets from below so close.
+            const float3 up = (r_flags & REFL_WET) ? WetGround(v, px, pos, dist, GbufNormal(px)) : 0; const float reach = (r_flags & REFL_WET) && wetS < 0.55 ? 4500.0 : r_rayLength; float gone = 0; bool met = false;
+            for (int pass = 0; pass < 3 && !faint; ++pass) {
+                met = Closest(from, d, 0, reach - gone, ht);
+                if (!(r_flags & REFL_WET) || !met || dot(HIT_FACE(ht), up) > -0.7 || dot(from + d * ht.t - pos, up) > 2.5 + Bias(dist)) break;
+                from += d * (ht.t + 0.05); gone += ht.t + 0.05; met = false;
+            }
+            if (met) {
+                float3 at = from + d * ht.t; tHit = gone + ht.t;
                 bool haveNormal = g_instances[ht.inst].attrBase != ~0u;
                 // the surface itself: a point in the reflector's own plane cannot be seen in it. A bump-mapped normal sends
                 // rays into the flat geometry it sits on; what they bring is the surface's own (wet, dark) colour in place
@@ -704,14 +711,30 @@ void resolve(uint3 id : SV_DispatchThreadID)
     if (r_flags & REFL_MOTION) u_2[id.xy] = float4(s_shown, 0, 0);
 }
 // Wet ground: the filtered mirror picture, stirred by the rings where water stands, times what water reflects at this angle; a = how wet.
+// The traced pixels around lend their light only to a pixel on their own surface, and how the film faces is the pixel's own: a stone, a kerb or a crack keeps its edge.
 void ResolveWet(GbufView v, uint2 px)
 {
-    float3 pos; float dist; u_0[px] = 0; if (!GbufSurface(v, px, pos, dist)) return;
-    const int2 size = TracedSize(v), base = int2(px / r_ratio); const float2 f = r_ratio > 1 ? frac(float2(px) / r_ratio) : 0; float3 c = 0, n = 0; float s = 0, w = 0, best = 0; int2 at = base;
-    for (int j = 0; j < (r_ratio > 1 ? 4 : 1); ++j) {
-        const int2 o = int2(j & 1, j >> 1), q = min(base + o, size - 1); const float wq = (o.x ? f.x : 1 - f.x) * (o.y ? f.y : 1 - f.y) + 0.001; const float4 gq = t_geo.Load(int3(q, 0)); if (gq.a > 0 && abs(gq.a - dist) > 0.03 * dist + 2) continue; w += wq; if (gq.a <= 0) continue;
-        float3 nq; float aq; uint sq; UnpackGeo(gq, nq, aq, sq); s += WetOf(aq) * wq; n += nq * wq; c += t_a.Load(int3(q, 0)).rgb * wq; if (wq > best) { best = wq; at = q; } }
-    if (best <= 0) return; c /= max(w, 1e-4); s /= max(w, 1e-4); n = normalize(n); const float3 eye = (g_cameraPos - pos) / max(dist, 1e-3); const float pool = saturate(s * 2 - 1); float nv = saturate(dot(n, eye));
+    float3 pos; float dist; u_0[px] = 0; if (!GbufSurface(v, px, pos, dist) || dist > r_maxDist) return;
+    const int2 size = TracedSize(v), base = int2(px / r_ratio); const float2 f = r_ratio > 1 ? frac(float2(px) / r_ratio) : 0; const int first = r_ratio > 1 ? 4 : 1;
+    if (g_wetFilm <= 0.01) { bool some = false; for (int i = 0; i < first; ++i) some = some || t_geo.Load(int3(min(base + int2(i & 1, i >> 1), size - 1), 0)).a > 0; if (!some) return; }
+    const float3 nb = GbufNormal(px); if (nb.z < -0.15 || abs(t_material.Load(int3(px, 0)).w * 255 - 1) < 0.25) return;
+    const float3 gn = WetGround(v, px, pos, dist, nb), side = dot(gn, nb) < 0 ? -gn : gn; const float flat_ = nb.z < 0.45 ? 0 : smoothstep(0.80, 0.93, gn.z);
+    const float keep = smoothstep(0, 0.3, max(flat_, smoothstep(0.72, 0.9, dot(side, nb)))); if (keep <= 0) return;   // grass and leaves
+    float3 c = 0; float s = 0, w = 0, wet = 0, best = 0; int2 at = base;
+    for (int reach = 0; reach < (r_ratio > 1 ? 2 : 1) && w <= 0; ++reach) for (int j = 0; j < (reach ? 16 : first); ++j) {
+        const int2 o = reach ? int2(j & 3, j >> 2) - 1 : int2(j & 1, j >> 1), q = clamp(base + o, 0, size - 1); const float2 d = abs(float2(o) - f); float wq = reach ? exp(-dot(d, d)) : (1 - d.x) * (1 - d.y) + 0.001;
+        const float4 gq = t_geo.Load(int3(q, 0)); const float2 centre = GeoPixel(q, gq); float3 off;
+        if (gq.a > 0) off = g_cameraPos + GbufViewDir(v, centre) * gq.a - pos;
+        else { const float raw = t_depth.Load(int3(int2(centre), 0)); if (GbufIsSky(raw) || GbufIsFirstPerson(raw)) continue; off = GbufPosition(v, centre, raw) - pos; }
+        const float away = length(off); if (abs(dot(off, pos - g_cameraPos)) > (0.06 * dist + 4) * dist) continue;
+        wq *= saturate(2 - abs(dot(gn, off)) / (0.05 * away + 0.0012 * dist + 0.25)); if (wq <= 0) continue;
+        if (gq.a <= 0) { w += wq; continue; }
+        float3 nq; float aq; uint sq; UnpackGeo(gq, nq, aq, sq); wq *= smoothstep(0.2, 0.6, dot(nq, side)); if (wq <= 0) continue;
+        s += WetOf(aq) * wq; c += t_a.Load(int3(q, 0)).rgb * wq; wet += wq; w += wq; if (wq > best) { best = wq; at = q; }
+    }
+    if (best <= 0) return; c /= wet; s = s / w * keep; if (s < 0.01) return;
+    const float pool = saturate(s * 2 - 1); const float3 n = flat_ > 0 ? normalize(lerp(nb, float3(0, 0, 1), lerp(0.6 * saturate(s * 2) * smoothstep(0.93, 0.98, gn.z), 1, saturate(2 * pool)))) : nb;
+    const float3 eye = (g_cameraPos - pos) / max(dist, 1e-3); float nv = max(saturate(dot(normalize(n + 0.5 * side), eye)), 0.5 * saturate(dot(side, eye)));
     float2 slope = 0;
     if (pool > 0.05) {
         const float2 p = pos.xy + r_rippleAt; const float foot = dist * r_pixelAngle / r_ratio / max(nv, 0.05), fine = saturate(1.4 - foot / 5);
@@ -720,7 +743,14 @@ void ResolveWet(GbufView v, uint2 px)
         // a mirror tilted by the slope shows what stands elsewhere: the way to it on the screen, for a thing as far off as the ray went
         const float3 rd = reflect(-eye, n), rt = reflect(-eye, normalize(n + float3(slope, 0))); const float tr = t_b.Load(int3(at, 0)).a, far = tr > 0 ? min(tr, 3000.0) : 3000;
         const float4 a4 = mul(r_worldToClip, float4(pos - 2 * dot(rd * far, n) * n + rd * far, 1)), b4 = mul(r_worldToClip, float4(pos - 2 * dot(rt * far, n) * n + rt * far, 1));
-        if (a4.w > 0 && b4.w > 0) { const int2 q = clamp(int2((float2(px) + (GbufUv(b4) - GbufUv(a4)) * v.rect) / r_ratio), 0, size - 1); const float4 gq = t_geo.Load(int3(q, 0)); if (gq.a > 0) { float3 nq; float aq; uint sq; UnpackGeo(gq, nq, aq, sq); if (WetOf(aq) > 0.7) c = lerp(c, t_a.Load(int3(q, 0)).rgb, saturate(pool * 2)); } }
+        if (a4.w > 0 && b4.w > 0) {
+            const float2 to = clamp((float2(px) + (GbufUv(b4) - GbufUv(a4)) * v.rect) / r_ratio, 0, float2(size - 1)); const int2 b0 = int2(to); const float2 ft = to - b0; float3 sum = 0; float sw = 0;
+            for (int k = 0; k < 4; ++k) {
+                const int2 o = int2(k & 1, k >> 1), q = min(b0 + o, size - 1); const float wq = (o.x ? ft.x : 1 - ft.x) * (o.y ? ft.y : 1 - ft.y); const float4 gq = t_geo.Load(int3(q, 0)); if (wq <= 0 || gq.a <= 0) continue;
+                float3 nq; float aq; uint sq; UnpackGeo(gq, nq, aq, sq); if (WetOf(aq) > 0.7) { sum += t_a.Load(int3(q, 0)).rgb * wq; sw += wq; }
+            }
+            if (sw > 0) c = lerp(c, sum / sw, saturate(pool * 2));
+        }
         nv = saturate(nv + dot(slope, eye.xy));
     }
     const float share = WetShare(s, nv);

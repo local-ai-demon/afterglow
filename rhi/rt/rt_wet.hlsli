@@ -10,15 +10,38 @@
 #define g_wetGame r_waterDepth     // 1: the game's own glossy puddles are pools in any weather
 float WetAlpha(float s) { return s < 0.5 ? lerp(0.32, 0.11, s * 2) : lerp(0.11, 0.004, s * 2 - 1); }
 float WetOf(float alpha) { return alpha > 0.11 ? saturate((0.32 - alpha) / 0.21) * 0.5 : 0.5 + 0.5 * saturate((0.11 - alpha) / 0.106); }
-// The surface's own plane from the depth buffer: of each pair of neighbours the one nearer in depth. Grass and leaves lying about come out steep and torn.
+// The surface's own plane from the depth buffer: of each pair of neighbours the one the depth runs on to in a straight line (stored depth is straight across a plane), else the
+// nearer one. So the ground at the foot of a plank is still ground. Grass and leaves lying about come out steep and torn.
 float3 WetPlane(GbufView v, int2 px, float3 pos)
 {
     const int2 last = int2(v.rect) - 1; float3 e[2];
     for (int k = 0; k < 2; ++k) {
         const int2 o = k ? int2(0, 2) : int2(2, 0), a = clamp(px - o, 0, last), b = clamp(px + o, 0, last);
-        const float3 da = pos - GbufPosition(v, a + 0.5, t_depth.Load(int3(a, 0))), db = GbufPosition(v, b + 0.5, t_depth.Load(int3(b, 0))) - pos; e[k] = dot(da, da) < dot(db, db) ? da : db;
+        const float r0 = t_depth.Load(int3(px, 0)), ra = t_depth.Load(int3(a, 0)), rb = t_depth.Load(int3(b, 0));
+        const float3 da = pos - GbufPosition(v, a + 0.5, ra), db = GbufPosition(v, b + 0.5, rb) - pos; bool first = dot(da, da) < dot(db, db);
+        if (all(a == px - o) && all(b == px + o)) {
+            const float bendA = abs(ra - 2 * t_depth.Load(int3(px - o / 2, 0)) + r0), bendB = abs(rb - 2 * t_depth.Load(int3(px + o / 2, 0)) + r0);
+            if (bendA < 0.5 * bendB) first = true; else if (bendB < 0.5 * bendA) first = false;
+        }
+        e[k] = first ? da : db;
     }
     float3 n = cross(e[1], e[0]); const float l = length(n); if (l < 1e-9) return 0; n /= l; return n.z < 0 ? -n : n;
+}
+// The same where a scrap of paper, a leaf or a chip lies on level ground: at its rim the depth takes a small step and the plane comes out steep. The ground a few units
+// around counts there, if it goes on at this height before and behind the pixel and on one side of it.
+float3 WetGround(GbufView v, int2 px, float3 pos, float dist, float3 nb)
+{
+    const float3 gn = WetPlane(v, px, pos); if (gn.z > 0.97 || gn.z < 0.4 || nb.z < 0.7) return gn;
+    const float each = max(dist * r_pixelAngle / r_ratio, 1e-3), low = clamp((g_cameraPos.z - pos.z) / max(dist, 1e-3), 0.05, 1);
+    const int2 o = clamp(int2(5 / each, 5 * low / each), int2(4, 3), int2(40, 40)), last = int2(v.rect) - 1; float3 at[4]; bool on[4], seen[4];
+    for (int k = 0; k < 4; ++k) {
+        const int2 q = px + (k < 2 ? int2(k ? o.x : -o.x, 0) : int2(0, k == 3 ? o.y : -o.y)); at[k] = 0; seen[k] = all(q >= 0) && all(q <= last); on[k] = !seen[k]; if (!seen[k]) continue;
+        const float raw = t_depth.Load(int3(q, 0)); if (GbufIsSky(raw) || GbufIsFirstPerson(raw)) continue;
+        at[k] = GbufPosition(v, q + 0.5, raw) - pos; const float away = length(at[k].xy); on[k] = away < 60 && abs(at[k].z) < min(0.3 * away, 2.5);
+    }
+    if (!on[2] || !on[3] || !(on[0] || on[1])) return gn;
+    if (!(on[0] && on[1] && seen[0] && seen[1] && seen[2] && seen[3])) return float3(0, 0, 1);
+    const float3 n = normalize(cross(at[3] - at[2], at[1] - at[0])); return n.z < 0 ? -n : n;
 }
 // s of the pixel and the normal its film has. (the cheap questions first; the ray to the sky last)
 float WetAt(GbufView v, uint2 px, out float3 pos, out float dist, out float3 n)
@@ -28,7 +51,7 @@ float WetAt(GbufView v, uint2 px, out float3 pos, out float dist, out float3 n)
     const float3 nb = GbufNormal(px); if (nb.z < -0.15) return 0;
     float own = 0; if (g_wetGame > 0 && nb.z > 0.9 && t_envmap.Load(int3(px, 0)).y > 0.5 / 255 && !(MetalMark(t_albedoMark.Load(int3(px, 0)).a) >= 0)) own = smoothstep(0.55, 0.75, m.x) * smoothstep(0.1, 0.3, m.y);
     if (g_wetFilm <= 0.01 && own <= 0) return 0;
-    const float3 gn = WetPlane(v, px, pos); const float flat_ = nb.z < 0.45 ? 0 : smoothstep(0.80, 0.93, gn.z);
+    const float3 gn = WetGround(v, px, pos, dist, nb); const float flat_ = nb.z < 0.45 ? 0 : smoothstep(0.80, 0.93, gn.z);
     if (flat_ <= 0) {   // roofs, walls, cars, people: a thin film where the rain reaches them. What the plane and the material's normal do not agree on is grass and leaves
         if (g_wetFilm <= 0.01) return 0; const float3 side = dot(gn, nb) < 0 ? -gn : gn; const float solid = smoothstep(0.72, 0.9, dot(side, nb)); if (solid <= 0) return 0;
         const float2 q = pos.xy + r_rippleAt; const float n4 = WaterNoise(float2(q.x + q.y, (q.x - q.y) * 0.3 + pos.z * 0.2) / 53);   // it runs down a wall in broad streaks
