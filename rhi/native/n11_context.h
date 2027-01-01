@@ -11,6 +11,7 @@
 
 namespace n11 {
 
+inline std::atomic<bool> g_rain{ false }; inline std::atomic<float> g_rainLight{ 1 }; inline std::atomic<bool> g_rainShapes{ false };
 enum Stage { kVS, kPS, kHS, kDS, kGS, kCS, kStages };
 enum { kTuneSlot = 11 };   // no pixel shader of the game's declares b11: it holds the module's own constants for the replacement shaders
 enum { kCbSlots = 14, kSrvSlots = ShaderInfo::kMaxSrv, kSamplerSlots = 16, kUavSlots = 8, kCsUavSlots = 64 /* Direct3D 11.1; FSR 3 for Direct3D 11 goes past the 8 of 11.0 */, kVbSlots = 16, kRtSlots = 8 };
@@ -220,7 +221,13 @@ struct Context final : ID3D11DeviceContext1 {
     }
 
     // ---- recording -----------------------------------------------------------------------------------------------------
-    HRESULT Open() { if (geo.capturing) GeoInterrupt(); return rec && rec->list ? S_OK : OpenList(); }   // makes sure `rec` has an open list, for something that is not a draw packet
+    Device::RainSurface* rain = nullptr; D3D12_GPU_DESCRIPTOR_HANDLE rainViews = {}; D3D12_GPU_VIRTUAL_ADDRESS rainSize = 0; D3D12_RECT rainRect = {};
+    bool RainShaders() const; bool RainLit() const;
+    ID3D12PipelineState* RainBegin();
+    int RainShape();
+    void RainLight();
+    void RainEnd();
+    HRESULT Open(bool drops = false) { if (rain && !drops) RainEnd(); if (geo.capturing) GeoInterrupt(); return rec && rec->list ? S_OK : OpenList(); }   // makes sure `rec` has an open list, for something that is not a draw packet
     HRESULT OpenRaw() { return rec && rec->list ? S_OK : OpenList(); }                                    // the same for what adds no command to the list (a list of chunks to hand back)
     HRESULT OpenList();
     ID3D12GraphicsCommandList* L() { if (!rec || !rec->list) Open(); return rec->list.Get(); }
@@ -233,6 +240,7 @@ struct Context final : ID3D11DeviceContext1 {
     std::vector<Query*> openQueries; bool rebind = false;   // openQueries: occlusion queries begun and not ended (a query cannot span two lists)
     void Park()   // before a list is closed
     {
+        if (rain) RainEnd();
         rec->EachState([&](Res* r, Recording::Local&) { if (r->parked) RequireAll(r, D3D12_RESOURCE_STATE_COMMON); });
         EndParts();
     }
@@ -269,7 +277,7 @@ struct Context final : ID3D11DeviceContext1 {
         D3D12_RESOURCE_BARRIER b = {}; b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION; b.Transition.pResource = res; b.Transition.Subresource = sub; b.Transition.StateBefore = from; b.Transition.StateAfter = to;
         rec->list->ResourceBarrier(1, &b); ++statBarriers; dirtyStates = true;
     }
-    void AllocVisible(UINT count, D3D12_CPU_DESCRIPTOR_HANDLE* cpu, D3D12_GPU_DESCRIPTOR_HANDLE* gpu);
+    bool AllocVisible(UINT count, D3D12_CPU_DESCRIPTOR_HANDLE* cpu, D3D12_GPU_DESCRIPTOR_HANDLE* gpu, bool optional = false);
     __forceinline const Chunk& ChunkOf(Buffer* b) { return deferred ? LocalChunkOf(b) : b->chunk; }
     const Chunk& LocalChunkOf(Buffer* b) { auto it = localChunk.find(b); if (it != localChunk.end()) return it->second; if (!inherited.empty()) { it = inherited.find(b); if (it != inherited.end()) return it->second; } return b->chunk; }
     struct PadEntry { UINT64 src = 0, recId = 0; UINT rows = 0; D3D12_GPU_VIRTUAL_ADDRESS gpu = 0; }; PadEntry padCache[16];   // padded copies made in the open list, by the address of the contents they were made from (new contents of a renamed buffer have a new address)
@@ -295,7 +303,7 @@ struct Context final : ID3D11DeviceContext1 {
     bool PrepareDraw(bool indexed, bool packets = false);   // packets: for a run of draw packets (n11_geo.h), which finds its own pipelines and counts its own draws
     void EmitVertexBuffers(ID3D12GraphicsCommandList* list); void EmitDynamicState(ID3D12GraphicsCommandList* list);
     void BindTargets();
-    ID3D12PipelineState* Pipeline(bool mask = false); ID3D12PipelineState* MakePipeline(bool mask);
+    ID3D12PipelineState* Pipeline(bool mask = false); ID3D12PipelineState* MakePipeline(bool mask, bool drops = false);
     void BindStage(Stage s, UINT rootBase);
     void BindCbTable(Stage s, UINT rootBase);
     void BindTables(Stage s, UINT rootBase);
@@ -439,6 +447,7 @@ struct Context final : ID3D11DeviceContext1 {
     }
     void SetTargets(UINT n, ID3D11RenderTargetView* const* v, ID3D11DepthStencilView* d)
     {
+        if (rain && (n != 1 || !v || Stand(static_cast<RenderTargetView*>(v[0])) != rtv[0] || d != dsv)) RainEnd();
         for (UINT i = 0; i < kRtSlots; ++i) Assign(rtv[i], i < n && v ? Stand(static_cast<RenderTargetView*>(v[i])) : nullptr);
         rtCount = n > kRtSlots ? kRtSlots : n; while (rtCount && !rtv[rtCount - 1]) --rtCount;
         Assign(dsv, static_cast<DepthStencilView*>(d)); dirtyTargets = dirtyPipeline = true;
@@ -482,6 +491,7 @@ struct Context final : ID3D11DeviceContext1 {
     void STDMETHODCALLTYPE SetPredication(ID3D11Predicate* p, BOOL value) override
     {
         if (geo.capturing) GeoInterrupt();   // (packets go to worker threads only while no predicate is set: GeoDraw)
+        if (rain) RainEnd();
         Assign(predicate, static_cast<Query*>(p)); predicateValue = p ? value : FALSE; if (rec && rec->list) ApplyPredication();   // (a deferred context: the list reads the predicate's answer when it runs)
     }
     void STDMETHODCALLTYPE GetPredication(ID3D11Predicate** p, BOOL* v) override { if (p) { *p = predicate; if (predicate) predicate->AddRef(); } if (v) *v = predicateValue; }
@@ -613,6 +623,7 @@ inline void STDMETHODCALLTYPE Context::SwapDeviceContextState(ID3DDeviceContextS
     if (previous) { from->AddRef(); *previous = from; }
     if (to == from) return;
     const bool predicated = predicate != nullptr || to->kept.predicate != nullptr;
+    if (rain) RainEnd();
     Exchange(from->kept); Exchange(to->kept);   // `from` takes the context's bindings, the context (empty now) those of `to`
     to->Pin(); stateNow = to; from->Unpin();
     MarkAllDirty(); if (predicated && rec && rec->list) ApplyPredication();
@@ -647,7 +658,7 @@ inline HRESULT Context::OpenList()
     if (prof) ProfListStart();
     MarkAllDirty(); predicationOn = false; if (predicate) ApplyPredication();    return S_OK;
 }
-inline void Context::AllocVisible(UINT count, D3D12_CPU_DESCRIPTOR_HANDLE* cpu, D3D12_GPU_DESCRIPTOR_HANDLE* gpu)
+inline bool Context::AllocVisible(UINT count, D3D12_CPU_DESCRIPTOR_HANDLE* cpu, D3D12_GPU_DESCRIPTOR_HANDLE* gpu, bool optional)
 {
     if (rec->blockUsed + count > kBlockDescriptors) {
         UINT block = ~0u;
@@ -656,12 +667,12 @@ inline void Context::AllocVisible(UINT count, D3D12_CPU_DESCRIPTOR_HANDLE* cpu, 
             if (block != ~0u) break;
             dev->Collect();
             UINT64 oldest = 0; { std::lock_guard<std::mutex> hold(dev->visible.lock); if (!dev->visible.busy.empty()) oldest = dev->visible.busy.front().fence; }
-            if (oldest) dev->WaitFor(oldest, hitch::kWaitSubmit); else if (tries > 2) { Log("native: out of shader-visible descriptors"); block = 0; }
+            if (oldest) dev->WaitFor(oldest, hitch::kWaitSubmit); else if (tries > 2) { if (optional) return false; Log("native: out of shader-visible descriptors"); block = 0; }
         }
         rec->blocks.push_back(block); rec->blockUsed = 0;
     }
     UINT at = rec->blocks.back() * kBlockDescriptors + rec->blockUsed; rec->blockUsed += count;
-    cpu->ptr = dev->visible.cpuBase + (SIZE_T)at * dev->visible.step; gpu->ptr = dev->visible.gpuBase + (UINT64)at * dev->visible.step;
+    cpu->ptr = dev->visible.cpuBase + (SIZE_T)at * dev->visible.step; gpu->ptr = dev->visible.gpuBase + (UINT64)at * dev->visible.step; return true;
 }
 inline void Context::Require(Res* r, const ViewRange& range, const ResourceCore* core, D3D12_RESOURCE_STATES state)
 {
@@ -837,6 +848,7 @@ inline void STDMETHODCALLTYPE Context::ExecuteCommandList(ID3D11CommandList* lis
 inline void STDMETHODCALLTYPE Context::ClearState()
 {
     if (geo.capturing) GeoInterrupt();
+    if (rain) RainEnd();
     for (auto& s : stage) { DropShader(s); s.shader = nullptr; for (auto& b : s.cb) Assign(b, (Buffer*)nullptr); for (UINT& f : s.cbFirst) f = 0; for (auto& v : s.srv) Assign(v, (ShaderResourceView*)nullptr); s.srvEnd = 0; for (auto& x : s.sampler) x = nullptr; }
     for (auto& u : csUav) Assign(u, (UnorderedAccessView*)nullptr); for (auto& u : omUav) Assign(u, (UnorderedAccessView*)nullptr); omUavCount = 0;
     if (predicate) { Assign(predicate, (Query*)nullptr); predicateValue = FALSE; if (rec && rec->list) ApplyPredication(); }

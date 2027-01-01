@@ -170,7 +170,7 @@ inline ID3D12PipelineState* Context::Pipeline(bool mask)
 {
     ID3D12PipelineState* p = MakePipeline(mask); if (!p && !mask && tintHere) { const auto lit = tintHere; tintHere = 0; p = MakePipeline(false); tintHere = lit; } return p;
 }
-inline ID3D12PipelineState* Context::MakePipeline(bool mask)
+inline ID3D12PipelineState* Context::MakePipeline(bool mask, bool drops)
 {
     psoSkip = false;
     if (dev->psoAsync) { const UINT gen = dev->psoGen.load(std::memory_order_relaxed); if (gen != psoGenSeen) { psoGenSeen = gen; memset(psoRecent, 0, sizeof psoRecent); } }   // a worker replaced a stand-in: the remembered pointers go
@@ -190,10 +190,11 @@ inline ID3D12PipelineState* Context::MakePipeline(bool mask)
     if (dev->cutNoSky.load(std::memory_order_relaxed) && stage[kPS].shader && rtCount && rtv[0] && rtv[0]->core == dev->cutColour.load(std::memory_order_relaxed)) switch (stage[kPS].shader->key) {   // Sky_ps_0 to _8: indoors, with the roof open, the sky's dome would stand all round the building
         case 0xf84d0ea20dbfb88aull: case 0xfc060cebf10b2453ull: case 0x79421d577e17d603ull: case 0x204ec7e9e7d05244ull: case 0xa9fd6176460884abull: case 0x01016b38fb66827full: case 0xa5a0e783a7e96cc6ull: case 0x8dc6f0b502c31ae5ull: case 0x04d172f0797885eeull: psoSkip = true; return nullptr; }
     // The g-buffer of a picture that is cut open: the backs of walls are drawn too, as the solid tops of what is hollow in the game (devtools\shaders\cut.py)
-    const bool tint = tintHere && stage[kPS].shader && stage[kPS].shader->tint; if (tint) k.depthOff |= 32u;   // parts of this mesh are lit (rhi\classic\tint.hlsli)
-    const bool tops = !tint && stage[kPS].shader && stage[kPS].shader->tops && r->d12.CullMode == D3D12_CULL_MODE_BACK && !stage[kVS].shader->skinned && !person && stage[kVS].shader->dxil && !stage[kHS].shader && !stage[kGS].shader && CutHere(); if (tops) k.depthOff |= 16u;
+    const bool tint = !drops && tintHere && stage[kPS].shader && stage[kPS].shader->tint; if (tint) k.depthOff |= 32u;   // parts of this mesh are lit (rhi\classic\tint.hlsli)
+    const bool tops = !drops && !tint && stage[kPS].shader && stage[kPS].shader->tops && r->d12.CullMode == D3D12_CULL_MODE_BACK && !stage[kVS].shader->skinned && !person && stage[kVS].shader->dxil && !stage[kHS].shader && !stage[kGS].shader && CutHere(); if (tops) k.depthOff |= 16u;
     k.stripCut = strip ? (ibFormat == DXGI_FORMAT_R32_UINT ? 2u : 1u) : 0u;
     if (mask) { k.blend = k.depth = 0; k.rtCount = 0; memset(k.rt, 0, sizeof k.rt); k.dsv = DXGI_FORMAT_D24_UNORM_S8_UINT; k.samples = 1; k.depthOff = 64u; }   // MaskDraw: the game's own shaders, depth and a number only
+    if (drops) { k.depthOff |= 128u; k.rt[0] = DXGI_FORMAT_R16G16B16A16_FLOAT; }
     UINT64 hash = HashKey(k);
     { static const bool tell = GetEnvironmentVariableA("F4RHI_CUT_LOG", nullptr, 0) > 0; if (tell && dev->cut && CutHere() && d->d12.DepthEnable && d->d12.DepthWriteMask == D3D12_DEPTH_WRITE_MASK_ALL && !(k.depthOff & 2)) { static std::mutex m; static std::unordered_map<UINT64, int> seen; std::lock_guard<std::mutex> l(m); if (seen.size() < 4000 && !seen[hash]++)
         Log("cut log: %s: vs %016llx ps %016llx (replaced %d %d) hs %016llx, %u targets, depth function %d, blend %d", cutDepthOnly ? "depth alone, cut" : !stage[kPS].shader ? "depth alone, NOT CUT" : stage[kPS].shader->dxil ? "colour, replaced" : "colour, NOT REPLACED", stage[kVS].shader->key, stage[kPS].shader ? stage[kPS].shader->key : 0ull, stage[kVS].shader->dxil ? 1 : 0, stage[kPS].shader && stage[kPS].shader->dxil ? 1 : 0, stage[kHS].shader ? stage[kHS].shader->key : 0ull, rtCount, (int)d->d12.DepthFunc, (int)b->d12.RenderTarget[0].BlendEnable); } }   // F4RHI_CUT_LOG=1 (diagnostic): every kind of draw that writes the depth something is cut out of
@@ -218,7 +219,7 @@ inline ID3D12PipelineState* Context::MakePipeline(bool mask)
     // that uses one counts as "a stage has no replacement": it is made from DXBC for every stage. GGX therefore wins for
     // the pipelines it changes, DXIL takes the rest, and no pipeline mixes the two kinds.
     bool useDxil = false;
-    if (dev->dxil && !mask) { UINT have = 0, miss = 0; for (ShaderCore* s : bound) if (s) { if (s->dxil) ++have; else ++miss; } useDxil = have && !miss; if (have && miss) { ++dev->dxilPartial; if (g_shaders.log) Log("native: pipeline stays on the original shaders: %u of its stages have no replacement (keys vs %016llx ps %016llx hs %016llx ds %016llx gs %016llx; * marks the missing ones:%s%s%s%s%s)", miss, bound[0] ? bound[0]->key : 0ull, bound[1] ? bound[1]->key : 0ull, bound[2] ? bound[2]->key : 0ull, bound[3] ? bound[3]->key : 0ull, bound[4] ? bound[4]->key : 0ull, bound[0] && !bound[0]->dxil ? " *vs" : "", bound[1] && !bound[1]->dxil ? " *ps" : "", bound[2] && !bound[2]->dxil ? " *hs" : "", bound[3] && !bound[3]->dxil ? " *ds" : "", bound[4] && !bound[4]->dxil ? " *gs" : ""); } }
+    if (dev->dxil && !mask && !drops) { UINT have = 0, miss = 0; for (ShaderCore* s : bound) if (s) { if (s->dxil) ++have; else ++miss; } useDxil = have && !miss; if (have && miss) { ++dev->dxilPartial; if (g_shaders.log) Log("native: pipeline stays on the original shaders: %u of its stages have no replacement (keys vs %016llx ps %016llx hs %016llx ds %016llx gs %016llx; * marks the missing ones:%s%s%s%s%s)", miss, bound[0] ? bound[0]->key : 0ull, bound[1] ? bound[1]->key : 0ull, bound[2] ? bound[2]->key : 0ull, bound[3] ? bound[3]->key : 0ull, bound[4] ? bound[4]->key : 0ull, bound[0] && !bound[0]->dxil ? " *vs" : "", bound[1] && !bound[1]->dxil ? " *ps" : "", bound[2] && !bound[2]->dxil ? " *hs" : "", bound[3] && !bound[3]->dxil ? " *ds" : "", bound[4] && !bound[4]->dxil ? " *gs" : ""); } }
     shaders(false);
     p.BlendState = b->d12; p.SampleMask = sampleMask; p.RasterizerState = r->d12; p.DepthStencilState = d->d12; if (tops && !mask) p.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
     TieBias(p);
@@ -231,6 +232,15 @@ inline ID3D12PipelineState* Context::MakePipeline(bool mask)
     if (mask) {
         p.NumRenderTargets = 0; memset(p.RTVFormats, 0, sizeof p.RTVFormats); p.DSVFormat = k.dsv; p.SampleDesc.Count = 1; p.BlendState = defaultBlend->d12; D3D12_DEPTH_STENCIL_DESC& z = p.DepthStencilState; z = {}; z.DepthEnable = TRUE; z.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ALL; z.DepthFunc = D3D12_COMPARISON_FUNC_LESS_EQUAL; z.StencilEnable = TRUE; z.StencilReadMask = z.StencilWriteMask = 0xff;
         z.FrontFace.StencilFailOp = z.FrontFace.StencilDepthFailOp = D3D12_STENCIL_OP_KEEP; z.FrontFace.StencilPassOp = D3D12_STENCIL_OP_REPLACE; z.FrontFace.StencilFunc = D3D12_COMPARISON_FUNC_ALWAYS; z.BackFace = z.FrontFace;
+    }
+    if (drops) {   // Keep the original depth, stencil and roof tests. A second drop cannot fog the view.
+        p.BlendState = defaultBlend->d12; auto& t = p.BlendState.RenderTarget[0];
+        t.BlendEnable = TRUE; t.BlendOpAlpha = D3D12_BLEND_OP_MAX; t.SrcBlendAlpha = t.DestBlendAlpha = D3D12_BLEND_ONE;
+        t.BlendOp = D3D12_BLEND_OP_ADD; t.SrcBlend = D3D12_BLEND_SRC_ALPHA; t.DestBlend = D3D12_BLEND_INV_SRC_ALPHA;   // the colour: the light on the drops, never more than one of them has
+        t.RenderTargetWriteMask = RainLit() ? D3D12_COLOR_WRITE_ENABLE_ALL : D3D12_COLOR_WRITE_ENABLE_ALPHA;
+        ComPtr<ID3D12PipelineState> made;
+        if (FAILED(dev->d12->CreateGraphicsPipelineState(&p, IID_PPV_ARGS(&made)))) Log("Realistic rain is unavailable for this effect. Using the original rain.");
+        dev->pso[hash] = made; recent = { hash, made.Get() }; return made.Get();
     }
     // with a cache file: the driver's stored form of this pipeline, if an earlier run made it
     PipelineCache& cache = dev->psoCache; UINT64 stable[2] = {}; bool stored = false;
@@ -426,11 +436,16 @@ inline UINT Context::PersonOf(const F4GeoDraw* p, bool* is)
     const ShaderCore* v = stage[kVS].shader; if (person || !v || !v->skinned || deferred || !dev->personsOn.load(std::memory_order_relaxed)) { *is = person; return person ? personState : 0; }
     const int who = dev->personFor(p, stage[kPS].shader ? 0 : 1); *is = who != 0; return (UINT)who >> 1;
 }
+#include "n11_rain.h"
+
 inline bool Context::PrepareDraw(bool indexed, bool packets)
 {
     Note("draw", statDraws); CheckAlive(dev, "start of a draw"); hitch::Scope hs(hitch::kDraw);
     if (!stage[kVS].shader || topology == D3D11_PRIMITIVE_TOPOLOGY_UNDEFINED) return false;
-    if (FAILED(Open())) return false;
+    const bool drops = !packets && g_rain.load(std::memory_order_relaxed) && RainShaders();
+    if (FAILED(Open(drops))) return false;
+    ID3D12PipelineState* rainPso = drops ? RainBegin() : nullptr;
+    if (rain && !rainPso) RainEnd();
     if (!maskItems.empty() && dirtyTargets && !CutHere()) MaskReplay();   // the world's g-buffer is left
     ID3D12GraphicsCommandList* list = rec->list.Get();
     if (!graphicsRootSet) { list->SetGraphicsRootSignature(dev->rootGraphics.Get()); graphicsRootSet = true; extraSeen = 0; cutSeen = 0; objSeen = 0; if (dev->objects) list->SetGraphicsRoot32BitConstant(kRootObj, 0, 0); for (auto& s : stage) s.dirtyCb = s.dirtySrv = s.dirtySampler = true; }
@@ -444,6 +459,8 @@ inline bool Context::PrepareDraw(bool indexed, bool packets)
         if (!a != !tintHere) dirtyPipeline = true; tintHere = a; if (a) list->SetGraphicsRootConstantBufferView(kRootTint, a);
     }
     if (stage[kPS].shader && stage[kPS].shader->exposes && !deferred) { if (dev->onTone) dev->onTone(); if (dev->onExposure) dev->onExposure(); }
+    const int shape = rainPso ? RainShape() : -1; ShaderResourceView* const given = stage[kPS].srv[0];
+    if (shape >= 0) { stage[kPS].srv[0] = dev->rainShapes[shape]; stage[kPS].dirtySrv = true; }   // for this draw only
     static const Stage order[5] = { kVS, kPS, kHS, kDS, kGS };
     {
         // Every resource this draw touches, in the state it needs. All of them when a resource has changed state since
@@ -471,7 +488,10 @@ inline bool Context::PrepareDraw(bool indexed, bool packets)
     if (omUavCount) OutputUavStates();
     if (dirtyTargets) { BindTargets(); dirtyTargets = false; }
     if (!packets) {   // (a run of packets finds its pipeline at each packet: the layout and states the run starts from need not go together)
-        if (dirtyPipeline || !currentPso) {
+        if (rainPso) {
+            list->OMSetRenderTargets(1, &rain->target, FALSE, &dsv->handle);
+            list->SetPipelineState(rainPso); currentPso = rainPso; dirtyTargets = dirtyPipeline = true;
+        } else if (dirtyPipeline || !currentPso) {
             ID3D12PipelineState* p = Pipeline(); dirtyPipeline = false;
             if (p != currentPso) { currentPso = p; if (p) list->SetPipelineState(p); }
         }
@@ -479,6 +499,8 @@ inline bool Context::PrepareDraw(bool indexed, bool packets)
     }
     BindStage(kVS, 0); if (stage[kPS].shader) BindStage(kPS, 3); if (stage[kHS].shader) BindStage(kHS, 6); if (stage[kDS].shader) BindStage(kDS, 9); if (stage[kGS].shader) BindStage(kGS, 12);
     if (rebind) { rebind = false; BindStage(kVS, 0); BindStage(kPS, 3); BindStage(kHS, 6); BindStage(kDS, 9); BindStage(kGS, 12); }
+    if (rainPso) RainLight();
+    if (shape >= 0) { stage[kPS].srv[0] = given; stage[kPS].dirtySrv = true; }
     if (dirtyOmUav) BindOutputUavs();
     if (dirtyVb) EmitVertexBuffers(list);
     if (indexed && dirtyIb) {

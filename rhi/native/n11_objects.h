@@ -100,6 +100,13 @@ struct Device {
     // The device is destroyed when the caller holds nothing of it any more: comRefs (the device itself and every child the
     // caller holds) and holds (contexts the caller holds, swap chains) both zero. See DestroyDevice in n11_device.h.
     std::atomic<long> holds{ 0 }; std::atomic<bool> dying{ false }; std::atomic<bool> lossSaid{ false };
+    struct RainSurface {
+        UINT width = 0, height = 0; DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
+        ComPtr<ID3D12Resource> mask, scene; D3D12_CPU_DESCRIPTOR_HANDLE target = {};
+        ComPtr<ID3D12PipelineState> resolve;
+    };
+    std::mutex rainLock; std::deque<RainSurface> rainSurfaces; UINT64 rainRetry = 0;
+    struct ShaderResourceView* rainShapes[3] = {}; bool rainShapesAsked = false;   // F4RHI_RAIN_TEXTURE: rain, heavy rain, light rain (LoadRainShapes)
     // GenerateMips: its root signature, shaders and one pipeline per format
     struct MipKit { std::mutex lock; ComPtr<ID3D12RootSignature> root; ComPtr<ID3DBlob> vs, ps; std::unordered_map<UINT, ComPtr<ID3D12PipelineState>> pipelines; D3D12_CPU_DESCRIPTOR_HANDLE scratch = {}; bool failed = false; } mips;
     ~Device() { if (fenceEvent) CloseHandle(fenceEvent); }

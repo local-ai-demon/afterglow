@@ -34,6 +34,10 @@ if (-not $dxc) { throw 'dxc.exe not found in the Windows SDK' }
 if ($LASTEXITCODE) { throw "dxc failed ($LASTEXITCODE)" }
 & $dxc.FullName -nologo -T vs_6_0 -E vsmain -O3 -Vn kRayTestVs -Fh (Join-Path $out 'raytest_vs.h') (Join-Path $here 'shaders\raytest.hlsl') | Out-Null
 if ($LASTEXITCODE) { throw "dxc failed ($LASTEXITCODE)" }
+& $dxc.FullName -nologo -T vs_6_0 -E vs -O3 -Vn kRainVs -Fh (Join-Path $out 'rain_vs.h') (Join-Path $here 'shaders\rain.hlsl') | Out-Null
+if ($LASTEXITCODE) { throw "dxc failed ($LASTEXITCODE)" }
+& $dxc.FullName -nologo -T ps_6_0 -E ps -O3 -Vn kRainPs -Fh (Join-Path $out 'rain_ps.h') (Join-Path $here 'shaders\rain.hlsl') | Out-Null
+if ($LASTEXITCODE) { throw "dxc failed ($LASTEXITCODE)" }
 & $dxc.FullName -nologo -T vs_6_0 -E vsmain -O3 -Vn kRayViewVs -Fh (Join-Path $out 'rayview_vs.h') (Join-Path $here 'shaders\rayview.hlsl') | Out-Null
 if ($LASTEXITCODE) { throw "dxc failed ($LASTEXITCODE)" }
 & $dxc.FullName -nologo -T ps_6_5 -E main -O3 -Vn kAoPs -Fh (Join-Path $out 'ao_ps.h') (Join-Path $here 'shaders\ao.hlsl') | Out-Null

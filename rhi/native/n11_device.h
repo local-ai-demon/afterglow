@@ -1016,6 +1016,7 @@ inline void DestroyDevice(DeviceCom* d)
     { std::lock_guard<std::mutex> hold(c.psoLock); c.psoCache.Close(); }
     if (im) { im->ClearState(); im->Submit(true); c.immediate = nullptr; d->immediate = nullptr; delete im; }
     { std::vector<Device::State> all; { std::lock_guard<std::mutex> hold(c.stateLock); for (auto& s : c.states) all.push_back(s.second); c.states.clear(); } for (auto& s : all) s.unpin(s.object); }
+    for (auto*& s : c.rainShapes) if (s) { s->Unpin(); s = nullptr; }
     c.Drain();
     { std::lock_guard<std::mutex> hold(c.graveLock); c.graveyard.clear(); }
     c.ReleaseThreadStop();   // (F4RHI_RELEASETHREAD: Drain has waited for it to let everything go)

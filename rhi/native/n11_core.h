@@ -92,10 +92,10 @@ struct DescriptorPool {
         HRESULT hr = d->CreateDescriptorHeap(&h, IID_PPV_ARGS(&heap)); if (FAILED(hr)) return hr;
         base = heap->GetCPUDescriptorHandleForHeapStart().ptr; step = d->GetDescriptorHandleIncrementSize(type); capacity = count; return S_OK;
     }
-    D3D12_CPU_DESCRIPTOR_HANDLE Alloc()
+    D3D12_CPU_DESCRIPTOR_HANDLE Alloc(bool optional = false)
     {
         std::lock_guard<std::mutex> hold(lock); UINT i;
-        if (!freed.empty()) { i = freed.back(); freed.pop_back(); } else if (next < capacity) i = next++; else { Log("native: descriptor pool exhausted (%u)", capacity); i = 0; }
+        if (!freed.empty()) { i = freed.back(); freed.pop_back(); } else if (next < capacity) i = next++; else if (optional) return {}; else { Log("native: descriptor pool exhausted (%u)", capacity); i = 0; }
         D3D12_CPU_DESCRIPTOR_HANDLE h; h.ptr = base + (SIZE_T)i * step; return h;
     }
     void Free(D3D12_CPU_DESCRIPTOR_HANDLE h) { if (!h.ptr) return; std::lock_guard<std::mutex> hold(lock); freed.push_back((UINT)((h.ptr - base) / step)); }

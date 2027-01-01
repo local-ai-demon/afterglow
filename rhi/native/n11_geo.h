@@ -106,6 +106,7 @@ inline bool Context::GeoBegin(const F4GeoRun& run)
     if (g.active || run.version != 1 || deferred) return false;
     // what the packet path does not cover stays with the Direct3D 11 calls
     if (!stage[kVS].shader || stage[kHS].shader || stage[kDS].shader || stage[kGS].shader || topology == D3D11_PRIMITIVE_TOPOLOGY_UNDEFINED || omUavCount) return false;
+    if (g_rain.load(std::memory_order_relaxed) && RainShaders()) return false;   // keep the per-draw emitter constants on the ordinary path
     if (prof) ProfDraw(~0u);
     if (!GeoSync()) return false;
     g.indexed = run.indexed != 0;
@@ -494,6 +495,7 @@ __declspec(noinline) inline void Context::GeoInterrupt()
 inline void Context::GeoCloseSegment()
 {
     if (!rec || !rec->list) return;
+    if (rain) RainEnd();
     // (a resource kept in the common state between lists goes there in the last list of the submit: the chunks' lists still use it)
     rec->EachState([&](Res* r, Recording::Local&) { if (r->parked) geoParked.push_back(r); });
     EndParts();

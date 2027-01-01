@@ -247,6 +247,15 @@ extern "C" int N11_LoadStatCount() { return n11::kLsCount; }
 extern "C" void N11_SetAlsoPrepare(int (*prepare)(UINT, UINT, int, long*, long*)) { n11::g_alsoPrepare = prepare; }   // see n11_device.h
 extern "C" void N11_SetPresentBegin(void (*begin)()) { n11::g_presentBegin = begin; }
 
+// The module's own drops (three files in `folder`), read when they are first asked for on this device.
+extern "C" void N11_SetRainTexture(bool on, const wchar_t* folder)
+{
+    n11::Device* d = n11::g_device ? &n11::g_device->core : nullptr;
+    if (d && !on) d->rainShapesAsked = false;
+    if (d && on && !d->rainShapesAsked) { d->rainShapesAsked = true; if (!d->rainShapes[0]) n11::LoadRainShapes(d, folder); }
+    n11::g_rainShapes.store(on && d && d->rainShapes[0], std::memory_order_release);
+}
+extern "C" void N11_SetRain(bool on, float light) { n11::g_rainLight.store(light, std::memory_order_relaxed); n11::g_rain.store(on, std::memory_order_relaxed); }
 // The next indexed draw of this thread goes into this target instead of the one bound (which is bound again after it); null: takes that back.
 extern "C" void N11_DrawInto(ID3D11RenderTargetView* view) { n11::t_drawInto = view; }
 extern "C" long N11_DrawnInto() { return n11::g_drawnInto.exchange(0); }

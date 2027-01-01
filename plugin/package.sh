@@ -17,6 +17,7 @@ for pair in 1.10.163/0.6.23 1.11.240/0.7.9; do game=${pair%/*} f4se=${pair#*/}
   { printf '# Afterglow v%s for Fallout 4 %s\n\nNeeds Fallout 4 **%s** and **F4SE %s**. Another game version has a download of its own.\n\n' "$v" "$game" "$game" "$f4se"; sed 1d plugin/README.md; } > $P/Afterglow/README.md
   L=${LISTS:-../toolchain/shader-lists}/$game.bin; [ -s "$L" ] || { echo "no shader list for $game: $L (devtools/psoscan)"; exit 1; }
   cp "$L" $P/Afterglow/shader-list.bin; cp plugin/files/banner.jpg $P/Afterglow/
+  mkdir -p $P/Afterglow/Rain && cp plugin/files/rain/*.dds $P/Afterglow/Rain/ || exit 1
   if [ -n "$2" ]; then K=$2/Kits/FidelityFX
     cp "$K"/signedbin/amd_fidelityfx_{loader,upscaler,framegeneration,denoiser}_dx12.dll $P/Afterglow/ && cp "$K/docs/license.md" $P/Afterglow/LICENSE-AMD-FidelityFX.md || { echo "not AMD's FSR SDK: $2"; exit 1; }; fi
   if [ -n "$3" ]; then cp "$3"/rel/nvngx_dlss{,d,g}.dll $P/Afterglow/ && cp "$3/LICENSE.txt" $P/Afterglow/LICENSE-NVIDIA-DLSS.txt || { echo "not NVIDIA's DLSS SDK: $3"; exit 1; }; fi
@@ -28,7 +29,7 @@ for pair in 1.10.163/0.6.23 1.11.240/0.7.9; do game=${pair%/*} f4se=${pair#*/}
       diff -rq "$4/$d/dlssnr-amd/shaders" $P/Afterglow/Mochi/$d/dlssnr-amd/shaders || { echo "not all of Mochi's files were copied: $d"; exit 1; }; done   # (0.8.3: a file went missing on the way once)
     cp "$4/LICENSES.txt" $P/Afterglow/Mochi/ || exit 1; sed 's/$/\r/' docs/neural_rendering.md > "$P/Afterglow/NEURAL RENDERING - SETUP.txt"; fi
   # Nothing of NVIDIA's network, and nothing Nexus Mods would not take: these kinds of file only
-  bad=$(find $O -type f \( -iname '*dlssnr*.bin' -o -iname '*dlssnr*.dll' -o -iname '*.cache' -o -size +100M -o ! \( -name '*.dll' -o -name '*.spv' -o -name '*.txt' -o -name '*.md' -o -name '*.jpg' -o -name shader-list.bin \) \)); [ -z "$bad" ] || { echo "must not be in the archive:"; echo "$bad"; exit 1; }
+  bad=$(find $O -type f \( -iname '*dlssnr*.bin' -o -iname '*dlssnr*.dll' -o -iname '*.cache' -o -size +100M -o ! \( -name '*.dll' -o -name '*.spv' -o -name '*.txt' -o -name '*.md' -o -name '*.jpg' -o -name '*.dds' -o -name shader-list.bin \) \)); [ -z "$bad" ] || { echo "must not be in the archive:"; echo "$bad"; exit 1; }
   python3 -I -c 'import shutil,sys; shutil.make_archive(sys.argv[1][:-4], "zip", "rhi/out/pack")' "$zip" && python3 -I -m zipfile -t "$zip" && ls -l "$zip"
   files=$(find $O -type f | wc -l); [ "$files" = "${before:-$files}" ] && [ "$files" = "$(python3 -I -c 'import zipfile,sys; print(sum(not i.is_dir() for i in zipfile.ZipFile(sys.argv[1]).infolist()))' "$zip")" ] || { echo "the archives do not hold the same files: $files, ${before:-}"; exit 1; }; before=$files; rm -rf $O
 done

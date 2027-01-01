@@ -5074,11 +5074,17 @@ static void FogTick()   // once a frame
 // F4RHI_FAR_COLOUR (0.5 to 1.5, 1.25; 1: the game's): saturation of sunlit surfaces from 7,000 units on (df_light.hlsl).
 // F4RHI_GI_COLOUR (0 to 100, live as well, in the ray passes' own constants): how much of its colour a surface gives the light it throws back, and how much bounced sunlight keeps of the sun's own colour against the ambient's (rt_gi.hlsl, Thrown, SunTint).
 // F4RHI_DLSS_RR_HUE (0 to 100, live): Ray Reconstruction averages light in the surface's own colour (rr_guides.hlsl, ToLinear).
+extern "C" void N11_SetRain(bool on, float light);
+extern "C" void N11_SetRainTexture(bool on, const wchar_t* folder);
 extern "C" void N11_SetTuning(int index, float value);
 static void ColourTick()   // once a frame
 {
     static UINT64 at = 0; if (g.mode != 3 || (at && g_presentIndex - at < 30)) return; at = g_presentIndex;
     static float keep = -1, distant = -1, thrown = -1; char e[32];
+    const bool drops = f4opt::Env("F4RHI_RAIN", e, sizeof e) && atoi(e) == 1; const float glint = f4opt::Env("F4RHI_RAIN_LIGHT", e, sizeof e) ? (float)atof(e) : 0.5f;
+    N11_SetRain(drops, glint > 0 ? glint < 3 ? glint : 3 : 0);
+    static wchar_t shapes[MAX_PATH + 8]; if (!shapes[0]) { DWORD n = F4WhereW(nullptr, shapes, MAX_PATH); if (n >= MAX_PATH) n = 0; while (n && shapes[n - 1] != L'\\') --n; wcscpy(shapes + n, L"Rain\\"); }
+    N11_SetRainTexture(drops && f4opt::Env("F4RHI_RAIN_TEXTURE", e, sizeof e) && atoi(e) == 1, shapes);
     const float k = f4opt::Env("F4RHI_HDR_COLOUR", e, sizeof e) ? (float)atof(e) : 100.0f, kn = k < 0 ? 0 : k > 100 ? 100 : k;
     const float f = f4opt::Env("F4RHI_FAR_COLOUR", e, sizeof e) ? (float)atof(e) : 1.0f, fn = f >= 0.5f && f <= 1.5f ? f : 1.0f;
     if (kn != keep) { keep = kn; N11_SetTuning(0, 1 + kn / 100); Log("colours (F4RHI_HDR_COLOUR): under HDR bright colours keep %.0f %% of the hue and saturation of the game's own picture", kn); }
