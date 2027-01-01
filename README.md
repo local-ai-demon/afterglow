@@ -34,9 +34,14 @@ with DLSS, FSR or XeSS upscaling, frame generation and fixes for high frame rate
 
 <p align="center"><a href="https://github.com/local-ai-demon/afterglow/releases/tag/v0.9.0">Release notes</a> &nbsp;·&nbsp; <a href="https://www.nexusmods.com/fallout4/mods/113483?tab=description">Nexus Mods</a></p>
 
+<p align="center"><a href="https://www.youtube.com/watch?v=BrilCZIDieg"><img src="docs/images/trailer.jpg" alt="Watch the Afterglow trailer on YouTube: a nuclear blast reflected in a rain puddle" width="100%"></a></p>
+
+<p align="center"><b><a href="https://www.youtube.com/watch?v=BrilCZIDieg">Watch the trailer on YouTube</a></b><br><sub>Two minutes in 4K HDR at 60 fps. The first seconds show the original game. Path tracing and DLSS 5 are experimental.</sub></p>
+
 <p align="center">
+<a href="https://www.youtube.com/watch?v=BrilCZIDieg"><b>Trailer</b></a> &nbsp;·&nbsp;
 <a href="#side-by-side"><b>Screenshots</b></a> &nbsp;·&nbsp;
-<a href="#boston-walk"><b>Video</b></a> &nbsp;·&nbsp;
+<a href="#boston-walk"><b>Comparison</b></a> &nbsp;·&nbsp;
 <a href="#features"><b>Features</b></a> &nbsp;·&nbsp;
 <a href="#performance"><b>Performance</b></a> &nbsp;·&nbsp;
 <a href="#getting-started"><b>Getting started</b></a> &nbsp;·&nbsp;
@@ -459,7 +464,7 @@ need an NVIDIA card; some need files made from your game data in `.local\`.
 - NVIDIA for DLSS and Reflex, AMD for FSR and Anti-Lag 2, Intel for XeSS and XeLL, and the F4SE team for the script extender.
   None of them sponsors or endorses Afterglow.
 
-Afterglow's own code was written with Claude Code (Claude Opus 5.6). The screenshots and video are game captures.
+Afterglow's own code was written with Claude Code (Claude Opus 5.6). The screenshots and videos are game captures.
 The mod contains no AI-generated textures, voices or models.
 
 ## Licence
