@@ -1337,7 +1337,7 @@ static void IntroSkip(const char* where);   // F4RHI_SKIPINTRO, by DllMain
 // ---------------------------------------------------------------------------------------------------------------------
 struct EmissiveShape { float pos[3], radius; const void* geometry; };
 struct LightClasses {
-    int wanted = -1, fill = 0; float shade = 64; float fillScale = 0.25f, fillNear = -1, fillSize = 32; bool fillGi = true, census = false; rtp::LightClassRules rules; float emitMin = 0.02f, shapeMax = 96; UINT settle = 30;
+    int wanted = -1, fill = 0; float shade = 64; float fillScale = 0.25f, fillNear = -1, fillSize = 32; bool fillGi = true, fillModStop = false, census = false; rtp::LightClassRules rules; float emitMin = 0.02f, shapeMax = 96; UINT settle = 30;
     std::vector<rtp::LightOverride> list;
     struct Entry { const void* ni; UINT refId; rtp::LightFacts facts; unsigned char cls, rule; UINT64 at, seen, first; unsigned char skip; };   // skip: LightClassOf
     std::unordered_map<const void*, Entry> cache; std::mutex lock;
@@ -1365,7 +1365,7 @@ static bool LightClassWanted()
         { char set[8]; if (lcls.fill == 4 && !f4opt::Env("F4RHI_LIGHTFILL_SCALE", set, sizeof set) && GetLastError() == ERROR_ENVVAR_NOT_FOUND) lcls.fillScale = 1; }   // (mode 4 dims only when asked to)
         lcls.fillNear = (float)num("F4RHI_LIGHTFILL_NEAR", -1); if (!(lcls.fillNear >= 0 && lcls.fillNear <= 252)) lcls.fillNear = -1;
         lcls.fillSize = (float)num("F4RHI_LIGHTFILL_SIZE", 32); if (!(lcls.fillSize >= 0 && lcls.fillSize <= 256)) lcls.fillSize = 32;
-    lcls.fillGi = num("F4RHI_LIGHTFILL_GI", 1) != 0; lcls.census = num("F4RHI_LIGHTCENSUS", 0) != 0;
+    lcls.fillGi = num("F4RHI_LIGHTFILL_GI", 1) != 0; lcls.fillModStop = num("F4RHI_LIGHTFILL_MODS", 0) != 0; lcls.census = num("F4RHI_LIGHTCENSUS", 0) != 0;
     rtp::LightClassRules& r = lcls.rules;
     r.emissiveReach = (float)num("F4RHI_LIGHTCLASS_EMISSIVE", r.emissiveReach); r.emissiveMin = (float)num("F4RHI_LIGHTCLASS_EMISSIVE_MIN", r.emissiveMin); r.emissiveMax = (float)num("F4RHI_LIGHTCLASS_EMISSIVE_MAX", r.emissiveMax);
     r.signs = num("F4RHI_LIGHTCLASS_SIGNS", 1) != 0; r.shadowIsSource = num("F4RHI_LIGHTCLASS_SHADOW", 1) != 0; r.modelIsSource = num("F4RHI_LIGHTCLASS_MODEL", 1) != 0; r.foreignIsSource = num("F4RHI_LIGHTCLASS_OWNER", 1) != 0;
@@ -6111,7 +6111,7 @@ static int ReadLights(rtp::Light* out, const float* posAdjust, int mode, long* b
                 }
                 if (LightClassWanted()) {   // the fills (rt_lightclass.h): out of the hits' lights too, or dimmed there, unless F4RHI_LIGHTFILL_GI=0
                     int rule = 0; const unsigned char cls = LightClassOf(bl, list == 1, nullptr, &rule); l.flags |= (UINT)cls << rtp::LIGHT_CLASS_SHIFT; if (rule == rtp::LR_FOREIGN_OWNER || rule == rtp::LR_OWN_EMISSIVE || rule == rtp::LR_MODEL) l.flags |= LAMPAIR_OWN;
-                    if (cls == rtp::LC_FILL && lcls.fillGi) { if (lcls.fill == 3) continue; if (lcls.fill == 2 || lcls.fill == 4) { const bool mod = LightModMade(bl); if (mod) l.flags |= rtp::LIGHT_NOSHADOW; for (int k = 0; k < 3; ++k) l.color[k] *= mod ? LightModFill() : lcls.fillScale; } }
+                    if (cls == rtp::LC_FILL && lcls.fillGi) { if (lcls.fill == 3) continue; if (lcls.fill == 2 || lcls.fill == 4) { const bool mod = LightModMade(bl); if (mod && !lcls.fillModStop) l.flags |= rtp::LIGHT_NOSHADOW; for (int k = 0; k < 3; ++k) l.color[k] *= mod ? LightModFill() : lcls.fillScale; } }
                 }
                 out[n++] = l;
             }
@@ -6970,7 +6970,7 @@ __declspec(dllexport) int __cdecl F4RHI_LightShadows(int stage, void* light, uns
         if ((int)i == pip.rec) PipboyApply(lights[n], rn.kept.c, rn.eyeNow, rn.posAdjustNow);   // F4RHI_PIPBOYSHADOW: its place in first person, the flashlight's cone
         keys.push_back(r.light); cls[n] = r.cls; tech[n] = r.technique; ++n; }
     if (EmissiveLightsOn()) EmissiveNote(em.gameLamp, lights, cls, n, rn.posAdjustNow);   // (before a fill mode acts: the lights as the game has them)
-    if (lcls.fill == 2 || lcls.fill == 4) for (UINT i = 0; i < n; ++i) if (cls[i] == rtp::LC_FILL && LightModMade(keys[i])) { cls[i] = rtp::LC_UNKNOWN; lights[i].flags |= rtp::LIGHT_NOSHADOW; for (int k = 0; k < 3; ++k) lights[i].color[k] *= LightModFill(); }   // lit as the mod made them
+    if (lcls.fill == 2 || lcls.fill == 4) for (UINT i = 0; i < n; ++i) if (cls[i] == rtp::LC_FILL && LightModMade(keys[i])) { cls[i] = rtp::LC_UNKNOWN; if (!lcls.fillModStop) lights[i].flags |= rtp::LIGHT_NOSHADOW; for (int k = 0; k < 3; ++k) lights[i].color[k] *= LightModFill(); }   // lit as the mod made them
     // A class is known some frames after its lamp is first drawn: what it does to the light comes in over half a second instead of
     // in one frame. A lamp away for a second starts at its place. F4RHI_LAMPLOG=1 tells what changed between two frames.
     if (n && LightClassWanted() && (lcls.fill == 2 || lcls.fill == 4)) {

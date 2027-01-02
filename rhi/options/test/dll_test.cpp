@@ -17,7 +17,7 @@ int main()
     auto get = reinterpret_cast<int (__cdecl*)(int, char*, int)>(GetProcAddress(dll, "F4RHI_OptionGet"));
     auto set = reinterpret_cast<int (__cdecl*)(int, const char*)>(GetProcAddress(dll, "F4RHI_OptionSet"));
     if (!count || !find || !info || !get || !set) { printf("FAIL: an F4RHI_Option export is missing\n"); return 1; }
-    const int n = count(); CHECK(n == 152); char v[64];
+    const int n = count(); CHECK(n == 153); char v[64];
     for (int i = 0; i < n; ++i) {
         F4RhiOptionInfo in = {}; in.size = sizeof in; CHECK(info(i, &in) == 1); CHECK(get(i, v, sizeof v) >= 0); CHECK(find(in.name) == i);
         printf("%2d %-26s %-7s %-8s %-12s %s\n", i, in.name, in.type == 0 ? "toggle" : in.type == 1 ? "choice" : "slider", in.cls == 0 ? "live" : "restart", v[0] ? v : "(unset)", in.label);
@@ -25,7 +25,7 @@ int main()
     F4RhiOptionInfo tiny = {}; tiny.size = 8; CHECK(info(0, &tiny) == 0); CHECK(info(n, &tiny) == 0); CHECK(get(-1, v, sizeof v) == -1);
     // every live option takes a value and reports "applied" (1); every restart option reports "saved" (2)
     const struct { const char* name; const char* value; int want; } sets[] = {
-        { "F4RHI_GODRAYS_SCALE", "20", 1 }, { "F4RHI_LIGHTFILL_SCALE", "0.5", 1 }, { "F4RHI_LIGHTSHADOWS_SHADE", "40", 1 }, { "F4RHI_CASTER_RANGE", "12000", 1 }, { "F4RHI_PLAYERSHADOW", "1", 1 }, { "F4RHI_GI_INDOORS", "2", 1 }, { "F4RHI_GI_INDOORS", "3", 0 }, { "F4RHI_PIPBOYLIGHT_MODE", "2", 1 }, { "F4RHI_PIPBOYLIGHT_MODE", "3", 0 },
+        { "F4RHI_GODRAYS_SCALE", "20", 1 }, { "F4RHI_LIGHTFILL_SCALE", "0.5", 1 }, { "F4RHI_LIGHTFILL_MODS", "1", 1 }, { "F4RHI_LIGHTFILL_MODS", "2", 0 }, { "F4RHI_LIGHTSHADOWS_SHADE", "40", 1 }, { "F4RHI_CASTER_RANGE", "12000", 1 }, { "F4RHI_PLAYERSHADOW", "1", 1 }, { "F4RHI_GI_INDOORS", "2", 1 }, { "F4RHI_GI_INDOORS", "3", 0 }, { "F4RHI_PIPBOYLIGHT_MODE", "2", 1 }, { "F4RHI_PIPBOYLIGHT_MODE", "3", 0 },
         { "F4RHI_FPSCAP", "120", 1 }, { "F4RHI_COUNTER", "1", 1 }, { "F4RHI_COUNTER", "0", 1 }, { "F4RHI_DLSS_HDR", "1", 1 }, { "F4RHI_METAL", "1", 2 }, { "F4RHI_HDR_COLOUR", "40", 1 }, { "F4RHI_HDR_COLOUR", "101", 0 }, { "F4RHI_FAR_COLOUR", "1", 1 }, { "F4RHI_GI_COLOUR", "25", 1 }, { "F4RHI_GI_SUNSCALE", "2", 1 }, { "F4RHI_GI_SUNSCALE", "5", 0 }, { "F4RHI_DLSS_RR_HUE", "0", 1 }, { "F4RHI_DLSS_RR_HUE", "101", 0 }, { "F4RHI_FAR_COLOUR", "0.4", 0 }, { "F4RHI_LOADSCALE", "1", 1 }, { "F4RHI_PIPBOYSCALE", "2", 1 }, { "F4RHI_POSTSCALE", "1", 1 }, { "F4RHI_FLARESCALE", "1", 1 },
         { "F4RHI_DLSS", "quality", 2 }, { "F4RHI_DLSS_RR", "1", 2 }, { "F4RHI_HDR", "1", 2 }, { "F4RHI_SHADOWS", "1", 2 }, { "F4RHI_GI", "1", 2 }, { "F4RHI_REFLEX", "2", 2 }, { "F4RHI_FG", "2", 2 }, { "F4RHI_FG", "5", 0 }, { "F4RHI_LOWLATENCY", "auto", 2 }, { "F4RHI_LOWLATENCY", "3", 0 }, { "F4RHI_SPEEDFIX", "0", 2 }, { "F4RHI_SPEEDFIX", "auto", 2 }, { "F4RHI_SPEEDFIX", "2", 0 }, { "F4RHI_PLACED", "2", 2 }, { "F4RHI_LOADHOLD", "5", 2 },
         { "F4RHI_DLSS", "ultra", 0 }, { "F4RHI_HDR_PAPERWHITE", "20", 0 }, { "F4RHI_SMOOTH", "yes", 0 } };
@@ -43,7 +43,7 @@ int main()
             printf("row %2d id %08x type %d value %.3f %s", rows, r.id, r.movieType, r.value, r.text); for (int c = 0; c < r.choiceCount; ++c) printf(" [%s]", r.choices[c]); printf("\n");
             CHECK(r.id >= 0xFF400000u && r.id < 0xFF400100u); CHECK(r.movieType >= 0 && r.movieType <= 2); CHECK((r.movieType == 1) == (r.choiceCount > 0)); CHECK(r.value >= 0 && (r.movieType == 1 || r.value <= 1));
         }
-        printf("%d rows, %d options\n", rows, n); CHECK(rows == 134);   // the 26 live options that menus offer and 14 restart ones
+        printf("%d rows, %d options\n", rows, n); CHECK(rows == 135);   // the 26 live options that menus offer and 14 restart ones
         {   // the order (options.h MenuOrder): every offered live option once, the list followed exactly, an option below the one it needs
             int places = 0; f4opt::MenuPlace k[176] = {}; { int all = 0; const f4opt::MenuPlace* o = f4opt::MenuOrder(&all); for (int i = 0; i < all; ++i) { const int at = find(o[i].name); F4RhiOptionInfo oi = {}; oi.size = sizeof oi; if (at >= 0 && info(at, &oi) && (!oi.offered || oi.offered[0]) && places < 176) k[places++] = o[i]; } }   // (rows a build leaves out, HDR in the plugin, are not looked for)
             int at[176], live = 0, liveRows = 0; for (int i = places; i < rows; ++i) { rowOf(i, &r); printf("FAIL: row %d is not in the order: %s\n", i, r.text); } printf("%d places, %d rows\n", places, rows); CHECK(places == rows);
