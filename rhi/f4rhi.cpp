@@ -1507,6 +1507,11 @@ static Scene scene;
 static double g_worldInViewMs = 0;      // when the draw count (over 1200 a frame) or the ray tracing scene (300 objects) first said the world is on screen (0: not yet); tests only
 static std::atomic<UINT64> g_worldLitAt{ ~0ull / 2 };   // the present before which the game last lit its world (F4RHI_CullMark(1))
 static UINT64 g_presentIndex = 0;        // counts the game's Present calls
+static bool NightFilter()   // F4RHI_NIGHTFILTER=1 (F10, live): the indirect light and the lamps are filtered by rt_denoise_night.hlsl
+{
+    static UINT64 at = 0; static bool on = false; if (!at || g_presentIndex - at >= 30) { at = g_presentIndex + 1; char e[8]; on = f4opt::Env("F4RHI_NIGHTFILTER", e, sizeof e) && atoi(e) > 0; }
+    return on;
+}
 static bool GiHalf()   // F4RHI_GI_HALF=1 (F10, live): the bounced light's rays from every other half-resolution pixel, the rest next frame ("rttune 65536": the other way round)
 {
     static int on = 0; static UINT64 readAt = ~0ull; if (readAt == ~0ull || g_presentIndex - readAt >= 30) { readAt = g_presentIndex; on = EnvIs("F4RHI_GI_HALF", "1"); }
@@ -6493,6 +6498,7 @@ static int RtNextRun(const game::RendererData* rd, const UINT* rtIds, const UINT
             static int pack = -1; if (pack < 0) { char e[8]; pack = GetEnvironmentVariableA("F4RHI_GI_PACK", e, sizeof e) ? e[0] != '0' : AdapterVendor() == 0x1002; Log("rt passes: indirect light traced with %s (F4RHI_GI_PACK)", pack ? "packed shadow rays" : "each pixel's own shadow rays"); }
             rn.passes.settings.giPacked = rn.restir.settings.packed = (pack != 0) != ((g_rtTune & 512) != 0); static const bool flat = EnvIs("F4RHI_RTSKIPFLAT", "1") || (AdapterVendor() == 0x1002 && !EnvIs("F4RHI_RTSKIPFLAT", "0")); /* unset: on for AMD's cards, a third of the shadow denoiser's time in a street */ rn.passes.settings.atrousSkipFlat = flat != ((g_rtTune & 1024) != 0);
             static const bool narrow = !EnvIs("F4RHI_ATROUS_NARROW", "0"); rn.passes.settings.atrousNarrow = narrow != ((g_rtTune & 32768) != 0);   // ("rttune 32768": the other way round)
+            rn.passes.settings.nightFilter = NightFilter(); { static int was = -1; if (was != (int)rn.passes.settings.nightFilter) { was = rn.passes.settings.nightFilter; Log("night filter (F4RHI_NIGHTFILTER): %s", was ? "on" : "off"); } }
             rn.passes.settings.giHalf = GiHalf(); { static int was = -1; if (was != (int)rn.passes.settings.giHalf) { was = rn.passes.settings.giHalf; Log("indirect light: %s", was ? "half the rays a frame (F4RHI_GI_HALF=1)" : "a ray at every half-resolution pixel"); } } }
         if (RtTransmit()) { c.flags |= rtp::FLAG_TRANSMIT | (rn.thinDebug ? rtp::FLAG_TRANSMIT_DEBUG : 0); c.thinLayers = rn.thinLayers; c.thinTint = rn.thinTint; }
         if (RtContact()) {

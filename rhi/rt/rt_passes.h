@@ -132,6 +132,11 @@ struct Settings {
     bool lightsHalf = true;             // the built-in denoiser works on the shares at half resolution (a quarter of its cost; the unshadowed light stays at full resolution). Off, or with `denoiser` set: full resolution
     bool lightsSignal = false;          // with `denoiser` set: the trace also writes the signal NVIDIA's SIGMA takes (DenoiseJob::signal) and the hook is offered ONE job, "lights signal", before the two of the shares. The ray then finds the nearest occluder (dearer than the first), and reservoirs are not reused
     bool lightsSpecular = true;         // the specular light's share is denoised by itself; off: it follows the diffuse light's (half the denoising)
+    bool nightFilter = false;           // indirect light and lamps: rt_denoise_night.hlsl in place of rt_denoise.hlsl (F4RHI_NIGHTFILTER); giSure, giKeep, giCalm and giFirefly are its own
+    UINT giSure = 15;                   // indirect light: a pixel that stands for fewer frames than this shows in part the light around it (0: off, at most 15)
+    UINT giKeep = 98;                   // indirect light: a surface out of sight keeps its history, this percentage of its frames after each frame (0: off)
+    bool giCalm = true;                 // indirect light: a pixel without history starts from the rays around it (as lightsCalm for the lamps)
+    UINT giFirefly = 48;                // indirect light: a ray brings at most this many times the light around it (0: off)
     bool atrousNarrow = true;           // indirect light and lamps: the filter's rounds after the first take 3 x 3 taps, not 5 x 5 (StarMrGamer, Fallout4-RT pull request 30)
     float giSpots = 1.0f;               // indirect light: what a sample has above this many times its neighbours' mean is shared out over them (0: off; steps of a quarter; rt_denoise.hlsl "white spots")
     bool scatter = true;                // grass, twigs, thin things: the filter of the indirect light and of the lamps asks for a like distance only where next to no neighbour faces the same way (rt_denoise.hlsl "Scatter")
@@ -246,7 +251,7 @@ public:
 
 private:
     struct Tex { Microsoft::WRL::ComPtr<ID3D12Resource> r; D3D12_RESOURCE_STATES state = D3D12_RESOURCE_STATE_COMMON; };
-    enum { kPasses = 48, kSrvs = 10, kUavs = 4, kSlots = kSrvs + kUavs, kPipelines = 18 };
+    enum { kPasses = 48, kSrvs = 10, kUavs = 4, kSlots = kSrvs + kUavs, kPipelines = 20 };
     bool LsNeed(Tex& t, UINT w, UINT h, DXGI_FORMAT f);
     bool MakeTex(Tex& t, UINT w, UINT h, DXGI_FORMAT f);
     bool OwnTextures(UINT scale);       // the own denoiser's history, moments and second filter texture of a signal (1 shadows, 2 indirect light), made the first time it runs
@@ -254,14 +259,15 @@ private:
     void Tables(ID3D12GraphicsCommandList4* list, ID3D12Resource* const srv[kSrvs], ID3D12Resource* const uav[kUavs]);
     void Dispatch(ID3D12GraphicsCommandList4* list, int pipeline, const char* name, UINT w, UINT h,
                   Tex* const srv[kSrvs - 4], Tex* const uav[kUavs], UINT a, UINT b, float c, ID3D12Resource* extB = nullptr, UINT bits = 0, ID3D12Resource* extA = nullptr);
-    void Denoise(ID3D12GraphicsCommandList4* list, const char* what, UINT scale, Tex& raw, Tex* hist, Tex* mom, Tex* filt, Tex* geo, UINT maxHistory, float clampK, UINT iterations, float sigma, Tex** result, UINT d = 0, Tex* light = nullptr);
+    void Denoise(ID3D12GraphicsCommandList4* list, const char* what, UINT scale, Tex& raw, Tex* hist, Tex* mom, Tex* filt, Tex* geo, UINT maxHistory, float clampK, UINT iterations, float sigma, Tex** result, UINT d = 0, Tex* light = nullptr, bool night = false);
+    bool NightGi();                     // whether the night filter has the indirect light: it is asked for and its textures are there
 
     Microsoft::WRL::ComPtr<ID3D12Device5> device_;
     Microsoft::WRL::ComPtr<ID3D12RootSignature> root_;
     Microsoft::WRL::ComPtr<ID3D12PipelineState> pso_[kPipelines];
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> heap_;
     Microsoft::WRL::ComPtr<ID3D12Resource> cb_, dummy_, blueUpload_, noCache_;   // noCache_: what u8 is bound to when a frame has no radiance cache
-    Tex blue_, geo_[2], geoHalf_[2], shRaw_, shHist_[2], shMom_[2], shFilt_[2], giRaw_, giHist_[2], giMom_[2], giFilt_[2], giFull_, giPrev_, giRawFull_, giChange_[2], giGive_;   // giRawFull_: made on first use (Settings::giFull)
+    Tex blue_, geo_[2], geoHalf_[2], shRaw_, shHist_[2], shMom_[2], shFilt_[2], giRaw_, giHist_[2], giMom_[2], giFilt_[2], giFull_, giPrev_, giRawFull_, giChange_[2], giGive_, giKept_[2]; bool giNightWas_ = false;   // giRawFull_: made on first use (Settings::giFull)
     Tex lsRaw_, lsHalf_, lsSig_, lsRes_[2], lsUd_, lsUs_, lsAccD_[2], lsAccS_[2], lsHistD_[2], lsMomD_[2], lsFiltD_[2], lsHistS_[2], lsMomS_[2], lsFiltS_[2], lsOutD_, lsOutS_, lsShare_[2];
     Tex regen_[5]; bool regenWhite_ = false;   // GiJob's inputs, made on first use
     bool GiHook(ID3D12GraphicsCommandList4* list);
