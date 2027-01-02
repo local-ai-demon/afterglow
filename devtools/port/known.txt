@@ -90,3 +90,20 @@
 140d72ae0 140c5bf70
 143719710 142f0c2e8 iLightLevelInteriorMod (pull request 12)
 143719728 142f0c300 iLightLevelExteriorMod
+1404b3580 14058b6d0 BGSMaterialType::GetMaterialFromID
+140ca5ac0 140bb1900 ActorUtils::GetBodyPart3D
+141b41fe0 14167c490 BSFixedString::QString
+140d86f30 140c70da0 Actor::IsPointDeepUnderWater
+141ac8040 14162dd50 BSSoundHandle::Play
+141ac81f0 14162df00 BSSoundHandle::IsValid
+141ac8510 14162e220 BSSoundHandle::SetFrequency
+141ac8680 14162e390 BSSoundHandle::SetPosition
+141ac9a70 14162f640 BSAudioManager::QInstance
+141aca530 141630270 BSAudioManager::GetSoundHandleByName
+141accf10 1416325a0 BSAudioManager::GetListenerDistance
+140152c90 140311b80 TESForm::GetFormByNumericID
+141ac8150 14162de60 BSSoundHandle::IsPlaying
+141ac8310 14162e020 BSSoundHandle::SetSoundCategory
+141ac85b0 14162e2c0 BSSoundHandle::SetStaticAttenuation
+1404cfe50 1405a3360 Script::IsPC1stPersonConditionFunction
+141ac8360 14162e070 BSSoundHandle::SetOutputModel

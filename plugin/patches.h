@@ -6,6 +6,9 @@ int __cdecl F4RHI_DlssHdr(int stage, void* rendererData, void* renderTargetManag
 int __cdecl F4RHI_DlssGame(void* rendererData, void* renderTargetManager, unsigned sourceId, unsigned destId, float offsetX, float offsetY);
 int __cdecl F4RHI_FlareScale(void* renderTargetManager, float* ratios);
 void __cdecl F4RHI_GlassLight(const void* geometry, const float* bound, float influence, float* light);
+int __cdecl F4RHI_WetSteps();
+int __cdecl F4RHI_WetStep(const float* const* feet, int right, int water, float* splash);
+void __cdecl F4RHI_WetHeard(int taken, int before, float loud, float pitch, float away, int eyes);
 void __cdecl F4RHI_PlayerLight(const char* node, const float* at, const void* without, const char* seen, float* lamps, float* room, float direct);
 int __cdecl F4RHI_LoadReady(void);
 void __cdecl F4RHI_CellStep(void* grid, int all, void (*own)(void*, bool));

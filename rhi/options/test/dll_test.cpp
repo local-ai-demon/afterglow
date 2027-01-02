@@ -17,7 +17,7 @@ int main()
     auto get = reinterpret_cast<int (__cdecl*)(int, char*, int)>(GetProcAddress(dll, "F4RHI_OptionGet"));
     auto set = reinterpret_cast<int (__cdecl*)(int, const char*)>(GetProcAddress(dll, "F4RHI_OptionSet"));
     if (!count || !find || !info || !get || !set) { printf("FAIL: an F4RHI_Option export is missing\n"); return 1; }
-    const int n = count(); CHECK(n == 152); char v[64];
+    const int n = count(); CHECK(n == 154); char v[64];
     for (int i = 0; i < n; ++i) {
         F4RhiOptionInfo in = {}; in.size = sizeof in; CHECK(info(i, &in) == 1); CHECK(get(i, v, sizeof v) >= 0); CHECK(find(in.name) == i);
         printf("%2d %-26s %-7s %-8s %-12s %s\n", i, in.name, in.type == 0 ? "toggle" : in.type == 1 ? "choice" : "slider", in.cls == 0 ? "live" : "restart", v[0] ? v : "(unset)", in.label);
@@ -43,7 +43,7 @@ int main()
             printf("row %2d id %08x type %d value %.3f %s", rows, r.id, r.movieType, r.value, r.text); for (int c = 0; c < r.choiceCount; ++c) printf(" [%s]", r.choices[c]); printf("\n");
             CHECK(r.id >= 0xFF400000u && r.id < 0xFF400100u); CHECK(r.movieType >= 0 && r.movieType <= 2); CHECK((r.movieType == 1) == (r.choiceCount > 0)); CHECK(r.value >= 0 && (r.movieType == 1 || r.value <= 1));
         }
-        printf("%d rows, %d options\n", rows, n); CHECK(rows == 134);   // the 26 live options that menus offer and 14 restart ones
+        printf("%d rows, %d options\n", rows, n); CHECK(rows == 136);   // the 26 live options that menus offer and 14 restart ones
         {   // the order (options.h MenuOrder): every offered live option once, the list followed exactly, an option below the one it needs
             int places = 0; f4opt::MenuPlace k[176] = {}; { int all = 0; const f4opt::MenuPlace* o = f4opt::MenuOrder(&all); for (int i = 0; i < all; ++i) { const int at = find(o[i].name); F4RhiOptionInfo oi = {}; oi.size = sizeof oi; if (at >= 0 && info(at, &oi) && (!oi.offered || oi.offered[0]) && places < 176) k[places++] = o[i]; } }   // (rows a build leaves out, HDR in the plugin, are not looked for)
             int at[176], live = 0, liveRows = 0; for (int i = places; i < rows; ++i) { rowOf(i, &r); printf("FAIL: row %d is not in the order: %s\n", i, r.text); } printf("%d places, %d rows\n", places, rows); CHECK(places == rows);

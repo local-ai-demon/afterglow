@@ -2686,14 +2686,14 @@ static const void* PipboyRead(bool* third)
 }
 static UINT64 g_armAt = 0; static float g_armPlace[3] = {}; static bool g_armBody = false;   // classic/armlight.inl: the last frame a light of ours on the player was in the pass, and where; whether his own body throws a shadow in it (if not, it is left out in the same way)
 static bool PipboyTaken() { return pip.p.mode > 0 && pip.takenAt && g_presentIndex + 1 - pip.takenAt <= 2; }
-static std::atomic<bool> g_lightProbe{ false }; static float g_lightProbeAt[3] = {};   // rt/rt_player.inl: the light on the player is being measured, and where he is: his own body is not to stand in the way of those rays
-static bool PipboyTagging() { return PipboyTaken() || g_lightProbe || (!g_armBody && g_armAt && g_presentIndex + 1 - g_armAt <= 2); }   // the light was in the pass a frame ago
+static std::atomic<bool> g_lightProbe{ false }, g_stepProbe{ false }; static float g_lightProbeAt[3] = {};   // rt/rt_player.inl: the light on the player is being measured, and where he is: his own body is not to stand in the way of those rays (g_stepProbe: nor in the way of those that look for puddles at his feet, rt/rt_steps.inl)
+static bool PipboyTagging() { return PipboyTaken() || g_lightProbe || g_stepProbe || (!g_armBody && g_armAt && g_presentIndex + 1 - g_armAt <= 2); }   // the light was in the pass a frame ago
 // Whether the instance of `geometry` at `at` (world space; null: not known) is the player's own: under one of the
 // player's two roots. Only what is near the light, or near the origin (where the first-person tree lives: its nodes
 // are placed from the player's Location, 0x140ebe600), is looked at.
 static bool PipboyOwn(const void* geometry, const float* at)
 {
-    if (at) { const float* const near_ = PipboyTaken() ? pip.world : g_lightProbe ? g_lightProbeAt : g_armPlace; float a = 0, b = 0; for (int k = 0; k < 3; ++k) { const float d = at[k] - near_[k]; a += d * d; b += at[k] * at[k]; } if (a > 300.f * 300.f && b > 300.f * 300.f) return false; }
+    if (at) { const float* const near_ = PipboyTaken() ? pip.world : g_lightProbe || g_stepProbe ? g_lightProbeAt : g_armPlace; float a = 0, b = 0; for (int k = 0; k < 3; ++k) { const float d = at[k] - near_[k]; a += d * d; b += at[k] * at[k]; } if (a > 300.f * 300.f && b > 300.f * 300.f) return false; }
     if (!MovedUnderPlayer(geometry)) return false;
     g_pipTagged.fetch_add(1, std::memory_order_relaxed); return true;
 }
@@ -6055,6 +6055,8 @@ static float ClassicBright() { static float v = 3; static UINT64 at = 0; if (g_p
 static float GiIndoorsBright() { static const float v = [] { char e[16]; const float f = GetEnvironmentVariableA("F4RHI_GI_INDOORS_BRIGHT", e, sizeof e) ? (float)atof(e) : 2.0f; return f >= 1 && f <= 10 ? f : 2.0f; }(); return v; }
 #include "rt_player_cs.h"
 #include "rt/rt_player.inl"   // the light that reaches the player (F4RHI_PLAYER_LIGHT)
+#include "rt_steps_cs.h"
+#include "rt/rt_steps.inl"   // the player's steps in puddles (F4RHI_WET_FOOTSTEPS)
 // The world's local lights for the indirect light's hits (docs/port/rt_next.md 4.4; offsets from the decompiled source,
 // none compared with the running game yet). ShadowSceneNode (the pointer at 0x146721b70): BSTArray<BSLight*> at +0x158
 // (lights the game draws without shadows) and +0x170 (shadow-casting ones) - data +0, count +0x10; ambient lights
@@ -6564,6 +6566,7 @@ static int RtNextRun(const game::RendererData* rd, const UINT* rtIds, const UINT
         if (cacheNow) rn.cache.Update(rt.list.Get(), rn.passes);   // before either indirect pass shades a hit
         if (own) glasslight::Run(rt.list.Get(), rn.passes, !lr.interior && (want & 2), cam.posAdjust);
         if (own) playerlight::Run(rt.list.Get(), rn.passes, cam.posAdjust, (want & 2) != 0);
+        if (own) steps::Run(rt.list.Get(), rn.passes, cam.posAdjust);
         if (want & 1) rn.passes.Shadow(rt.list.Get());
         rtp::Frame pathFrame; const bool path = (want & 2) && PathOn() && PathRender(f, pathFrame, nowClip, eye, continued && !jumped);
         ID3D12Resource* const pathLight = !path ? nullptr : RawLight() && own ? rn.passes.FirstPersonLight(rt.list.Get(), rn.path.Result()) : rn.path.Result();   // (the hands' dots, as in Passes::Gi)

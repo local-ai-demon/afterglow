@@ -155,26 +155,7 @@ bool Wanted(GbufView v, uint2 px, out float4 m, out float3 pos, out float dist, 
     if (sideOnly && GbufNormal(px).z > r_groundZ) return false;
     return Cover(m, dist) > 0;
 }
-// REFL_NOGROUND: is the up-facing surface at pos ground, as opposed to the top of an object? Nothing in the G-buffer
-// tells a car's roof from the road (the materials of both are cube-mapped with the same strengths, and precombined
-// meshes make an instance's bounds meaningless), so the scene is asked: ground goes on. Four probes GROUND_REACH units
-// away along the world's axes drop from GROUND_LIFT above the surface to as far below; where two or more of them land
-// on something that faces up, the surface continues at about this height in two directions: a road, a pavement, a
-// floor (also beside a wall, in a corner, in an alley; a kerb or a slope of up to 1 in 4 does not end it). A car roof
-// or hood, a table top, the top of a machine or a crate ends within reach on at least three sides, and stands more than
-// GROUND_LIFT above the ground around it. (What that loses: tops lower than GROUND_LIFT, and the middle of a top that
-// is over 2 x GROUND_REACH long along a world axis, a bus roof seen from above.)
-#define GROUND_REACH 192.0
-#define GROUND_LIFT  48.0
-bool GroundLike(float3 pos)
-{
-    uint on = 0;
-    for (uint k = 0; k < 4 && on < 2; ++k) {
-        float3 o = pos + float3(k == 0 ? GROUND_REACH : k == 1 ? -GROUND_REACH : 0, k == 2 ? GROUND_REACH : k == 3 ? -GROUND_REACH : 0, GROUND_LIFT);
-        RtHit ht; if (Closest(o, float3(0, 0, -1), 0, 2 * GROUND_LIFT, ht) && !ht.back && ht.normal.z > 0.5) ++on;
-    }
-    return on >= 2;
-}
+#include "rt_ground.hlsli"   // GroundLike, and where rain water stands
 #define SRC_SCREEN 0u   // last frame's lit colour
 #define SRC_SHADED 1u   // lit here
 #define SRC_SKY_SCREEN 2u

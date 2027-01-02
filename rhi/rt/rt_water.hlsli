@@ -6,12 +6,7 @@
 
 static const float  kWaterDeep = 2000;                             // the ray that looks for the bed goes this far down
 static const float3 kWaterBody = float3(0.0125, 0.0165, 0.0105);      // share of the arriving light the water itself sends back
-float WaterHash(float2 p) { float3 q = frac(float3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return frac((q.x + q.y) * q.z); }
-float WaterNoise(float2 p)
-{
-    float2 i = floor(p), f = p - i; f *= f * (3 - 2 * f);
-    return lerp(lerp(WaterHash(i), WaterHash(i + float2(1, 0)), f.x), lerp(WaterHash(i + float2(0, 1)), WaterHash(i + 1), f.x), f.y);
-}
+#include "rt_ground.hlsli"   // WaterHash, WaterNoise
 // Foam: torn threads where a drifting noise crosses its middle, two sizes of them pulled about by a third, with bubbles in between. 0..1.
 float WaterFroth(float2 p, float t)
 {

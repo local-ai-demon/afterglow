@@ -13,6 +13,7 @@ static bool WetRan() { return rfg.ranAt == g_presentIndex + 1; }
 static ID3D11ShaderResourceView* WetMirror() { return WetRan() ? rfg.outSrv.Get() : nullptr; }
 static ID3D12Resource* WetMotion() { return WetRan() && rfg.pass.settings.motion ? rfg.pass.Motion() : nullptr; }
 static rtp::Reflections& WetPass() { return rfg.pass; }
+static bool WetLies(float* film, float* pools) { *film = rfg.film; *pools = rfg.pools; return rfg.on > 0 && !rfg.failed && rfg.ranAt && g_presentIndex + 1 - rfg.ranAt <= 3; }
 static float WetFilmNow() { return rfg.film; } static float WetRainNow() { return rfg.rain; }
 // The game's own wet look (bEnableWetnessMaterials:Display) puts one gloss on everything, under a roof as in the street: it knows no shelter. While this pass runs, that switch is held off,
 // so that what the rain does not reach keeps its dry material, and the rays decide for the rest (WetAt). Rain, ripples and the weather stay the game's. F4RHI_WETGROUND_VANILLA=1: left alone.

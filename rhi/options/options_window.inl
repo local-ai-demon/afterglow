@@ -18,7 +18,7 @@ enum : unsigned { kOpener = kIngameIdBase + 0xF0 };   // the ID of the row that 
 static const size_t kQueue = RVA(0x5a5fa60), kMain = RVA(0x5aa4278), kMessages = RVA(0x58d0ac8), kHandOut = RVA(0x1b2d300), kAddButton = RVA(0x1b2d3f0), kAddStick = RVA(0x1b2d5e0), kAddMessage = RVA(0x204cb90), kSaveSettings = RVA(0xbbd100), kPauseName = RVA(0x204bc10), kMainName = RVA(0x204b970), kLoadingName = RVA(0x204b6d0);
 
 // ---- what stands where ----
-// needs: the conditions under which the row does anything, "&" between them: NAME (anything but 0) or NAME=value. cost: measured where a figure is given.
+// needs: the conditions under which the row does anything, "&" between them: NAME (anything but 0), NAME=value or A/B (one of them is enough). cost: measured where a figure is given.
 struct Place { const char* name; int tab; const char* head; const char* needs; const char* cost; };
 static const char* const kTabs[] = { "Ray Tracing", "Path Tracing", "Neural Rendering", "Reflections", "Lamps", "Air and Water", "Performance", "Picture" }; enum { kTabCount = 8 };
 static const char* const kLead[kTabCount] = { nullptr, "F4RHI_PATHTRACE", "F4RHI_MOCHI" };   // the pages that are one thing: its switch, shown as a light beside the name
@@ -114,6 +114,8 @@ static const Place kPlaces[] = {
     { "F4RHI_LAMPAIR",            5, "Sunbeams", "", "0.1 to 0.4 ms a frame with 2 rays (Lamp glow quality)." },
     { "F4RHI_LAMPAIR_RAYS",       5, "Sunbeams", "F4RHI_LAMPAIR", "1 ray 0.19 ms, 2 rays 0.35 ms, 4 rays 0.65 ms a frame (Radeon RX 7900 XTX, 1440p)." },
     { "F4RHI_WETGROUND",          5, "Sky", "F4RHI_SHADOWS", "In rain and until it has dried: 0.4 to 1.2 ms a frame (Radeon RX 7900 XTX, 1440p). In dry weather about 0.1." },
+    { "F4RHI_WET_FOOTSTEPS",      5, "Sky", "F4RHI_SHADOWS&F4RHI_WETGROUND&F4RHI_SOFTSHADOWS/F4RHI_GI/F4RHI_LIGHTSHADOWS", "Only while there are puddles." },
+    { "F4RHI_WET_FOOTSTEPS_VOLUME", 5, "Sky", "F4RHI_SHADOWS&F4RHI_WETGROUND&F4RHI_WET_FOOTSTEPS", "Free." },
     { "F4RHI_RAINBOW",            5, "Sky", "", "Free." },
     { "F4RHI_CLOUDS",             5, "Sky", "", "0.1 to 0.2 ms a frame (Radeon RX 7900 XTX, 1440p)." },
     { "F4RHI_CLOUDSHADOWS",       5, "Sky", "F4RHI_CLOUDS&F4RHI_SHADOWS", "Under 0.1 ms a frame." },
@@ -183,9 +185,15 @@ static void NameOf(int option, const char* v, char* out, size_t size)   // a val
     F4RhiOptionInfo in = {}; in.size = sizeof in; if (!f4opt::Info(option, &in)) { out[0] = 0; return; } const IngameShape s = IngameShapeOf(option, in); size_t n = 0;
     if (s.movieType == 2) strcpy_s(out, size, v[0] && strcmp(v, "0") ? "On" : "Off"); else if (s.movieType == 1) { const int c = Choice(s, in.type == f4opt::SLIDER, v); const char* p = c < 0 ? nullptr : IngamePart(s.names, c, &n); if (p) strncpy_s(out, size, p, n); else strcpy_s(out, size, v); } else sprintf_s(out, size, "%s", v[0] ? v : "the game's own");
 }
+static bool AnyOf(char* names)   // "A/B/C": is one of them on? If not, `names` is left with the first
+{
+    if (!strchr(names, '/')) return false; bool on = false; char v[f4opt::VALUE];
+    for (const char* p = names; p; ) { const char* e = strchr(p, '/'); char one[64]; strncpy_s(one, p, e ? (size_t)(e - p) : strlen(p)); p = e ? e + 1 : nullptr; const int i = f4opt::IndexOf(one); on |= i >= 0 && f4opt::Get(i, v, sizeof v) && v[0] && strcmp(v, "0"); }
+    *strchr(names, '/') = 0; return on;
+}
 static bool Holds(const char* needs, char* missing, size_t size)   // false: `missing` says which condition is not met
 {
-    for (const char* p = needs; *p; ) { const char* e = strchr(p, '&'); char one[64]; strncpy_s(one, p, e ? (size_t)(e - p) : strlen(p)); p = e ? e + 1 : ""; char* want = strchr(one, '='); if (want) *want++ = 0; const int i = f4opt::IndexOf(one); char v[f4opt::VALUE]; if (i < 0 || !f4opt::Get(i, v, sizeof v)) continue;
+    for (const char* p = needs; *p; ) { const char* e = strchr(p, '&'); char one[64]; strncpy_s(one, p, e ? (size_t)(e - p) : strlen(p)); p = e ? e + 1 : ""; if (AnyOf(one)) continue; char* want = strchr(one, '='); if (want) *want++ = 0; const int i = f4opt::IndexOf(one); char v[f4opt::VALUE]; if (i < 0 || !f4opt::Get(i, v, sizeof v)) continue;
         if (want ? !_stricmp(v, want) : v[0] && strcmp(v, "0")) continue; F4RhiOptionInfo in = {}; in.size = sizeof in; f4opt::Info(i, &in); char name[48] = "On"; if (want) NameOf(i, want, name, sizeof name); if (missing) sprintf_s(missing, size, want ? "Does nothing now. It needs \"%s\": %s." : "Does nothing now. It needs \"%s\".", IngameShapeOf(i, in).label, name); return false; }
     return true;
 }

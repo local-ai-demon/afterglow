@@ -1,8 +1,11 @@
 // What Afterglow does at the places of sites.txt, but for the lighting function (patches_light.cpp) and the draw packets (patches_draw.cpp).
 // The comment of each group says why; the F4RHI_* functions are in rhi/.
 #include "patches.h"
+#include <algorithm>
+#include <atomic>
 #include <math.h>
 #include <stddef.h>
+#include <stdlib.h>
 #include <string.h>
 
 // --- the device and the frame ------------------------------------------------------------------------------------------------------------
@@ -415,6 +418,44 @@ CALL(PlayerLamps, float, (const char* node, const float* at, int* count, float* 
     float lamps = o_PlayerLamps(node, at, count, room, direct, without, seen);
     F4RHI_PlayerLight(node, at, without, seen, &lamps, room, *direct);
     return lamps;
+}
+
+// The player's steps in puddles (rhi/rt/rt_steps.inl). The game finds the step in the set its wearer's shoes have, looks up its sound for the ground and plays it. All of that stays as it is,
+// another mod's steps included. Where his foot comes down in a puddle, the game's own small splash (CWaterSmall, heard when something little falls into water) is played with the step.
+struct Step { int side; uint32_t gait; const char* ground; const char* sound; };   // side: 1 left, 2 right; gait: 0 walks, 1 runs, 2 sprints, 3 sneaks
+static thread_local Step t_step = {};   // the step this thread is about to play. Each of the three calls takes it and hands it on: one inside another, or cut short, leaves none
+CALL(StepFind, void*, (void* set, uint32_t gait, const void* name))
+{
+    Step s = {}; t_step = s; if (name && gait < 4 && F4RHI_WetSteps()) { const char* n = Fn<const char*(const void*)>(AT(0x141b41fe0))(name); const size_t l = n ? strlen(n) : 0; if (l >= 8 && !_strnicmp(n, "Foot", 4)) s.side = !_stricmp(n + l - 5, "Right") ? 2 : !_stricmp(n + l - 4, "Left") ? 1 : 0; }   // FootLeft, FootSprintRight ...: no jumps, nothing of power armor's joints
+    s.gait = gait; void* found = o_StepFind(set, gait, name); if (found && s.side) t_step = s; return found;
+}
+CALL(StepSound, char*, (void* sounds, const void* ground))
+{
+    Step s = t_step; t_step = {}; char* sound = o_StepSound(sounds, ground); if (sound && s.side) { s.ground = (const char*)ground; s.sound = sound; t_step = s; } return sound;
+}
+static float Another(float& last) { last += 0.3f + 0.4f * rand() / RAND_MAX; last -= floorf(last); return 2 * last - 1; }   // -1..1, and never close to the one before
+static void StepSplash(const Step& s)
+{
+    char* him = G<char*>(AT(0x145aa4388)); if (!him) return;
+    const char* real = Fn<const char*(uint32_t)>(AT(0x1404b3580))(0x3d11e3c7); bool water = false; const char* ground = s.ground; for (int i = 0; ground && i < 8 && !water; ++i) { water = ground == real; ground = *(const char* const*)(ground + 0x50); }   // the ground called "Water" (the name's checksum), or one that goes back to it
+    void* cell = *(void**)(him + 0xb8); if (!water && cell) water = Fn<float(void*, const float*, void*, void*)>(AT(0x140d86f30))(him, (const float*)(him + 0xd0), cell, nullptr) > 0;   // how deep he stands in the game's water: what the game asks for his steps
+    const float* feet[2]; for (int i = 0; i < 2; ++i) { const int limb = 23 + i; const char* bone = Fn<const char*(void*, const int*, bool, bool)>(AT(0x140ca5ac0))(him, &limb, false, false); feet[i] = bone ? (const float*)(bone + 0xa0) : nullptr; }
+    float splash[5]; if (!F4RHI_WetStep(feet, s.side == 2, water, splash)) return;
+    static const float kGait[4] = { 1, 1.4f, 1.55f, 0.75f };   // as the steps themselves are louder when he runs and softer when he sneaks
+    struct { int id, rest; } sound = { -1, 0 }; void* audio = Fn<void*()>(AT(0x141ac9a70))(); const float away = Fn<float(void*, const float*)>(AT(0x141accf10))(audio, splash);
+    Fn<void(void*, void*, const char*, float, uint32_t, void*)>(AT(0x141aca530))(audio, &sound, "CWaterSmall", away, 0x11, nullptr);   // (as the game does for a splash of its own; it picks one of four)
+    static std::atomic<int> last{ -1 }; struct { int id, rest; } old = { last.exchange(sound.id), 0 }; const bool taken = Fn<bool(const void*)>(AT(0x141ac81f0))(&sound), before = Fn<bool(const void*)>(AT(0x141ac8150))(&old);
+    float own = 0; Fn<bool(void*, void*, void*, float*)>(AT(0x1404cfe50))(nullptr, nullptr, nullptr, &own); const bool eyes = own > 0;   // IsPC1stPerson: by this the game picks between the two sounds a step has
+    static float high = 0, strong = 0; const float pitch = 1.12f * (1.04f - 0.08f * splash[3]) * (1 + 0.13f * Another(high));   // no two steps alike, and deeper the more of a puddle it is. The game adds a little of its own
+    const float loud = (std::min)(20 * log10f((0.22f + 0.23f * splash[3]) * kGait[s.gait]) - 9.25f + splash[4] + (eyes ? 1.0f : -3.0f) + 2.5f * Another(strong), 0.0f); F4RHI_WetHeard(taken, before, loud, pitch, away, eyes); if (!taken) return;   // dB below the recording itself
+    if (char* steps = Fn<char*(uint32_t)>(AT(0x140152c90))(0xf5ffc)) Fn<void(void*, const void*, uint16_t)>(AT(0x141ac8310))(&sound, steps + 0x30, 1);   // it belongs to his steps: the volume slider "Footsteps" in the game's menu, not "Effects", which is the recording's own
+    if (char* model = Fn<char*(uint32_t)>(AT(0x140152c90))(eyes ? 0xb4058 : 0x428b6)) Fn<void(void*, const void*)>(AT(0x141ac8360))(&sound, model + 0x20);   // and sounds from where they do, with their reverb (SOMMono01500Player1st, 3rd): its own has next to none
+    Fn<bool(void*, const float*)>(AT(0x141ac8680))(&sound, splash); Fn<bool(void*, uint16_t)>(AT(0x141ac85b0))(&sound, (uint16_t)(-100 * loud)); Fn<bool(void*, float)>(AT(0x141ac8510))(&sound, pitch); Fn<bool(void*)>(AT(0x141ac8040))(&sound);   // place, loudness (in place of the 9.25 dB the game takes off; its volume ends at 1), pitch, play
+}
+CALL(StepPlay, bool, (void* self, char* what, const void* note))
+{
+    const Step s = t_step; t_step = {}; const bool his = s.side && !what[0x2a] && s.sound == *(const char* const*)what;   // (+0x2a: not the player)
+    const bool played = o_StepPlay(self, what, note); if (played && his) StepSplash(s); return played;
 }
 
 // --- the world outdoors kept while the player is in a building (rhi/hitch/ext_cell_cache.inl; Fallout4-RT pull request 35 by iowispy) -------

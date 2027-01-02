@@ -114,6 +114,9 @@ mid   LampsEnd            0x1421f81c1 lights
 mid   DrawCommands        0x141820d97 packets
 mid   EffectLight         0x142226648 glass
 call  PlayerLamps         0x140d38c65 playerlight
+call  StepFind            0x140c1bce8 footsteps
+call  StepSound           0x140c1bd08 footsteps
+call  StepPlay            0x140c1bdb3 footsteps
 
 # the world outdoors kept while the player is in a building
 wrap  LoadInterior        0x1402d06f0 extcache

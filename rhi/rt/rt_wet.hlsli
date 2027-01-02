@@ -36,16 +36,8 @@ float WetAt(GbufView v, uint2 px, out float3 pos, out float dist, out float3 n)
         const float3 up = normalize(float3(0.22 * side.xy, 1)); if (Luma(Visibility(pos + nb * 8 + side * 4, up, 0, 9000)) < 0.5) return 0;
         const float away = saturate((r_maxDist - dist) / (0.25 * r_maxDist)); n = nb; return 0.5 * saturate(thin) * away;
     }
-    const float2 w = pos.xy + r_rippleAt; const float n1 = WaterNoise(w / 430), n2 = WaterNoise(w / 137 + 17), n3 = WaterNoise(w / 41 + 5);
-    float film = g_wetFilm * flat_ * (0.72 + 0.28 * n2), pool = 0;
-    if (g_wetPools > 0.002) {
-        const float high = 0.55 * n1 + 0.3 * n2 + 0.15 * n3, line_ = lerp(0.08, 0.64, pow(g_wetPools, 0.6));   // the low places fill first
-        pool = saturate((line_ - high) / 0.05) * smoothstep(0.955, 0.99, gn.z); pool *= saturate(1.35 - 9 * (1 - nb.z) * (1.2 - pool));   // stones and kerbs stand out of the shallow rim
-    }
-    if (max(film, pool) > 0.01) {   // open sky above? From over a person's head, so that nobody carries a dry patch about; the edge under a roof wanders
-        const float3 up = normalize(float3(0.10 * (n3 - 0.5), 0.10 * (n2 - 0.5), 1)); const float3 from = pos + float3(40 * (n3 - 0.5), 40 * (n2 - 0.5), 170);
-        if (Luma(Visibility(from, up, 0, 9000)) < 0.5) film = pool = 0;
-    }
+    const float3 noise = PuddleNoise(pos.xy + r_rippleAt); float film = g_wetFilm * flat_ * (0.72 + 0.28 * noise.y), pool = PuddleAt(noise, g_wetPools, gn.z, nb.z);
+    if (max(film, pool) > 0.01 && !PuddleOpen(pos, noise)) film = pool = 0;
     if (max(film, pool) > 0.01 && !GroundLike(pos)) { film *= 0.7; pool = 0; }   // the top of a car, a sandbag, somebody lying there: damp, no puddle on it
     pool = max(pool, own); film = max(film, own); const float fade = saturate((r_maxDist - dist) / (0.25 * r_maxDist)), s = lerp(0.5 * saturate(film), 1, pool) * fade; if (s < 0.02) return 0;
     n = normalize(lerp(nb, float3(0, 0, 1), lerp(0.6 * film * smoothstep(0.93, 0.98, gn.z), 1, saturate(2 * pool)))); return s;
