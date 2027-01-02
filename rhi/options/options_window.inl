@@ -104,6 +104,7 @@ static const Place kPlaces[] = {
     { "F4RHI_LIGHTSHADOWS",       4, "Rooms", "", "0.6 to 1.1 ms a frame indoors." },
     { "F4RHI_PLAYER_LIGHT",       4, "Rooms", "F4RHI_GI&F4RHI_LIGHTSHADOWS", "Too little to measure." },
     { "F4RHI_LIGHTFILL_SCALE",    4, "Rooms", "F4RHI_LIGHTSHADOWS", "Free." },
+    { "F4RHI_LIGHTFILL_MODS",     4, "Rooms", "F4RHI_LIGHTSHADOWS", "Not measured on its own." },
     { "F4RHI_LIGHTSHADOWS_SHADE", 4, "Rooms", "F4RHI_LIGHTSHADOWS", "Free." },
     { "F4RHI_PIPBOYLIGHT_MODE",   4, "Your own light", "F4RHI_LIGHTSHADOWS", "0.2 to 0.4 ms a frame while it is lit." },
     { "F4RHI_GODRAYS",            5, "Sunbeams", "", "0.1 to 0.2 ms a frame." },

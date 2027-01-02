@@ -10,6 +10,7 @@ static bool OptionApply(int, const char* name, const char* value)
     const float f = (float)atof(value); const char* n = name + 6;
     if (!strcmp(n, "GODRAYS_SCALE")) { if (gr.read) gr.scale = f; return true; }   // (not read yet: the first read gets the session value through f4opt::Env)
     if (!strcmp(n, "LIGHTFILL_SCALE")) { if (lcls.wanted >= 0) lcls.fillScale = f; return true; }
+    if (!strcmp(n, "LIGHTFILL_MODS")) { if (lcls.wanted >= 0) lcls.fillModStop = f != 0; return true; }
     if (!strcmp(n, "LIGHTSHADOWS_SHADE")) { if (lcls.wanted < 0) return true; if (lcls.wanted == 0 || !(f > 0) || !(lcls.shade > 0)) return false; lcls.shade = f; return true; }   // (0 and "classification off" are start-up decisions, f4rhi.cpp LightClassWanted)
     if (!strcmp(n, "CASTER_RANGE")) { if (cf.read) { if (cf.skinRange == cf.range) cf.skinRange = f; cf.range = f; } return true; }
     if (!strcmp(n, "PATHTRACE") || !strncmp(n, "PT_", 3)) return true;   // read again a few frames later by PathRead
